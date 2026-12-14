@@ -1,0 +1,12 @@
+# Rust
+/ingest-mcp/target/
+
+# Laravel / Node
+/control-plane/vendor/
+/control-plane/node_modules/
+/control-plane/public/build/
+/control-plane/.env
+
+# Local env & data
+.env
+*.log
