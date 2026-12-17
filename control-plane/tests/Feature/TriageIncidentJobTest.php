@@ -35,6 +35,7 @@ class TriageIncidentJobTest extends TestCase
         file_put_contents($this->repoDir.'/pool.php', "<?php\nfunction pool_max(): int {\n    return 2;\n}\n");
         file_put_contents($this->repoDir.'/pool_test.php', "<?php\nrequire __DIR__ . '/pool.php';\nexit(pool_max() >= 20 ? 0 : 1);\n");
 
+        config()->set('triage.llm.driver', 'ollama');
         config()->set('triage.sandbox.repo_path', $this->repoDir);
         config()->set('triage.sandbox.test_cmd', 'php pool_test.php');
     }

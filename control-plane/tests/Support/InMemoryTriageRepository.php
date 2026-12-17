@@ -113,6 +113,85 @@ class InMemoryTriageRepository implements TriageRepository
             ->values();
     }
 
+    public function listEpisodes(
+        ?string $status = null,
+        ?string $serviceName = null,
+        int $limit = 50,
+    ): Collection {
+        return collect($this->episodes)
+            ->filter(static function (IncidentEpisode $ep) use ($status, $serviceName): bool {
+                if ($status === 'active') {
+                    if (! in_array($ep->status, [
+                        IncidentEpisode::STATUS_OPEN,
+                        IncidentEpisode::STATUS_TRIAGING,
+                        IncidentEpisode::STATUS_MITIGATED,
+                    ], true)) {
+                        return false;
+                    }
+                } elseif ($status !== null && $status !== '' && $ep->status !== $status) {
+                    return false;
+                }
+
+                if ($serviceName !== null && $serviceName !== '' && $ep->service_name !== $serviceName) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->sortByDesc(static fn (IncidentEpisode $ep): int => $ep->last_seen_at?->getTimestamp() ?? 0)
+            ->take(max(1, min(200, $limit)))
+            ->values();
+    }
+
+    public function findCommitDiff(string $sha): ?CommitDiff
+    {
+        return $this->commits[$sha] ?? null;
+    }
+
+    public function episodeStats(): array
+    {
+        $open = 0;
+        $triaging = 0;
+        $mitigated = 0;
+        $resolved = 0;
+        $occurrences = 0;
+        $tokens = 0;
+        $verified = 0;
+        $services = [];
+
+        foreach ($this->episodes as $ep) {
+            match ($ep->status) {
+                IncidentEpisode::STATUS_OPEN => $open++,
+                IncidentEpisode::STATUS_TRIAGING => $triaging++,
+                IncidentEpisode::STATUS_MITIGATED => $mitigated++,
+                IncidentEpisode::STATUS_RESOLVED => $resolved++,
+                default => null,
+            };
+
+            $occurrences += (int) $ep->occurrence_count;
+            $tokens += (int) $ep->tokens_consumed;
+            if ((bool) data_get($ep->decodedReport(), 'verification.verified', false)) {
+                $verified++;
+            }
+            $services[$ep->service_name] = true;
+        }
+
+        $serviceList = array_keys($services);
+        sort($serviceList);
+
+        return [
+            'total_episodes' => count($this->episodes),
+            'open_count' => $open,
+            'triaging_count' => $triaging,
+            'mitigated_count' => $mitigated,
+            'resolved_count' => $resolved,
+            'total_occurrences' => $occurrences,
+            'total_tokens_consumed' => $tokens,
+            'verified_mitigations' => $verified,
+            'services' => $serviceList,
+        ];
+    }
+
     public function seedTelemetry(array $attributes): TelemetryEvent
     {
         $event = new TelemetryEvent;

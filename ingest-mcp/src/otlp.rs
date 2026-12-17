@@ -295,10 +295,9 @@ pub fn parse_logs(req: ExportLogsServiceRequest) -> (Vec<TelemetryEvent>, usize)
 
         for sl in rl.scope_logs {
             for record in sl.log_records {
-                let Some(severity) = classify_log_severity(
-                    record.severity_number,
-                    record.severity_text.as_deref(),
-                ) else {
+                let Some(severity) =
+                    classify_log_severity(record.severity_number, record.severity_text.as_deref())
+                else {
                     filtered += 1;
                     continue;
                 };
@@ -483,10 +482,10 @@ fn is_status_error(status: &SpanStatus) -> bool {
 }
 
 fn is_attr_error(attrs: &Map<String, Value>) -> bool {
-    if let Some(Value::String(s)) = attrs.get("otel.status_code") {
-        if s.trim().eq_ignore_ascii_case("ERROR") {
-            return true;
-        }
+    if let Some(Value::String(s)) = attrs.get("otel.status_code")
+        && s.trim().eq_ignore_ascii_case("ERROR")
+    {
+        return true;
     }
     match attrs.get("error") {
         Some(Value::Bool(true)) => true,
@@ -565,7 +564,10 @@ fn attrs_to_map(kvs: &[KeyValue]) -> Map<String, Value> {
     map
 }
 
-fn extract_service_name(resource_attrs: &Map<String, Value>, item_attrs: &Map<String, Value>) -> String {
+fn extract_service_name(
+    resource_attrs: &Map<String, Value>,
+    item_attrs: &Map<String, Value>,
+) -> String {
     let raw = get_nonempty_str(resource_attrs, "service.name")
         .or_else(|| get_nonempty_str(item_attrs, "service.name"))
         .unwrap_or_else(|| "unknown-service".to_string());

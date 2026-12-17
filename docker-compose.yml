@@ -1,18 +1,77 @@
+x-control-plane-env: &control-plane-env
+  APP_NAME: ${APP_NAME:-incident-mcp}
+  APP_ENV: ${APP_ENV:-local}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_KEY: ${APP_KEY:-}
+  APP_URL: ${APP_URL:-http://127.0.0.1:8000}
+  LOG_CHANNEL: stderr
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_DATABASE: ${POSTGRES_DB:-incident_mcp}
+  DB_USERNAME: ${POSTGRES_USER:-postgres}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+  REDIS_CLIENT: phpredis
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-null}
+  QUEUE_CONNECTION: redis
+  CACHE_STORE: redis
+  SESSION_DRIVER: file
+  LLM_DRIVER: ${LLM_DRIVER:-}
+  LLM_EMBED_DRIVER: ${LLM_EMBED_DRIVER:-}
+  LLM_TIMEOUT: ${LLM_TIMEOUT:-120}
+  TRIAGE_EMBEDDING_DIMENSIONS: ${TRIAGE_EMBEDDING_DIMENSIONS:-768}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen2.5-coder}
+  OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  OPENAI_EMBED_BASE_URL: ${OPENAI_EMBED_BASE_URL:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
+  OPENAI_EMBED_MODEL: ${OPENAI_EMBED_MODEL:-text-embedding-3-small}
+  QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
+  QWEN_EMBED_BASE_URL: ${QWEN_EMBED_BASE_URL:-}
+  QWEN_API_KEY: ${QWEN_API_KEY:-}
+  QWEN_CHAT_MODEL: ${QWEN_CHAT_MODEL:-qwen2.5-coder-32b-instruct}
+  QWEN_EMBED_MODEL: ${QWEN_EMBED_MODEL:-text-embedding-v3}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+  DEEPSEEK_EMBED_BASE_URL: ${DEEPSEEK_EMBED_BASE_URL:-}
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  DEEPSEEK_CHAT_MODEL: ${DEEPSEEK_CHAT_MODEL:-deepseek-chat}
+  DEEPSEEK_EMBED_MODEL: ${DEEPSEEK_EMBED_MODEL:-nomic-embed-text}
+  ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com/v1}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ANTHROPIC_CHAT_MODEL: ${ANTHROPIC_CHAT_MODEL:-claude-sonnet-4-20250514}
+  GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
+  GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-text-embedding-004}
+  TRIAGE_STREAM_KEY: ${TRIAGE_STREAM_KEY:-incident:anomalies}
+  TRIAGE_CONSUMER_GROUP: ${TRIAGE_CONSUMER_GROUP:-triage-workers}
+  TRIAGE_EPISODE_TOKEN_BUDGET: ${TRIAGE_EPISODE_TOKEN_BUDGET:-15000}
+  TRIAGE_DAILY_TOKEN_BUDGET: ${TRIAGE_DAILY_TOKEN_BUDGET:-250000}
+  TRIAGE_SANDBOX_REPO_PATH: ${TRIAGE_SANDBOX_REPO_PATH:-}
+  TRIAGE_SANDBOX_TEST_CMD: ${TRIAGE_SANDBOX_TEST_CMD:-}
+  TRIAGE_SANDBOX_TIMEOUT: ${TRIAGE_SANDBOX_TIMEOUT:-120}
+  TRIAGE_GIT_WEBHOOK_SECRET: ${TRIAGE_GIT_WEBHOOK_SECRET:-}
+
 services:
   postgres:
     image: timescale/timescaledb-ha:pg18
     container_name: incident-mcp-postgres
     environment:
-      POSTGRES_DB: incident_mcp
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: ${POSTGRES_DB:-incident_mcp}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
     ports:
       - "5432:5432"
     volumes:
       - pg_data:/home/postgres/pgdata/data
-      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./infra/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d incident_mcp"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-incident_mcp}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,6 +89,93 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  ingest-mcp:
+    build:
+      context: ./ingest-mcp
+    container_name: incident-mcp-ingestor
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-secret}@postgres:5432/${POSTGRES_DB:-incident_mcp}
+      REDIS_URL: redis://redis:6379
+      OTLP_BIND_ADDR: 0.0.0.0:4318
+      MCP_BIND_ADDR: 0.0.0.0:4319
+      MCP_RATE_LIMIT_CAPACITY: ${MCP_RATE_LIMIT_CAPACITY:-60}
+      MCP_RATE_LIMIT_REFILL_PER_SEC: ${MCP_RATE_LIMIT_REFILL_PER_SEC:-1.0}
+      RUST_LOG: ${RUST_LOG:-ingest_mcp=info}
+    ports:
+      - "4318:4318"
+      - "4319:4319"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4318/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  control-plane:
+    image: incident-mcp-control-plane:local
+    build:
+      context: ./control-plane
+    container_name: incident-mcp-web
+    restart: unless-stopped
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+    environment:
+      <<: *control-plane-env
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/up"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  horizon:
+    image: incident-mcp-control-plane:local
+    build:
+      context: ./control-plane
+    container_name: incident-mcp-horizon
+    restart: unless-stopped
+    command: ["php", "artisan", "horizon"]
+    environment:
+      <<: *control-plane-env
+    volumes:
+      - ./simulator/sample-service:/sandbox/sample-service:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  triage-consumer:
+    image: incident-mcp-control-plane:local
+    build:
+      context: ./control-plane
+    container_name: incident-mcp-consumer
+    restart: unless-stopped
+    command: ["php", "artisan", "triage:consume"]
+    environment:
+      <<: *control-plane-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pg_data:

@@ -34,7 +34,10 @@ impl TelemetryRepository for MockRepo {
         if self.fail {
             return Err("simulated postgres outage".to_string());
         }
-        self.recorded.lock().unwrap().push(event.fingerprint.clone());
+        self.recorded
+            .lock()
+            .unwrap()
+            .push(event.fingerprint.clone());
         Ok(())
     }
 }
@@ -44,7 +47,10 @@ struct MockPublisher {
 }
 
 impl AnomalyPublisher for MockPublisher {
-    async fn record_and_publish(&mut self, event: &TelemetryEvent) -> Result<Option<String>, String> {
+    async fn record_and_publish(
+        &mut self,
+        event: &TelemetryEvent,
+    ) -> Result<Option<String>, String> {
         self.published
             .lock()
             .unwrap()
@@ -73,10 +79,7 @@ fn ingest_sender_tracks_depth_and_handles_full_and_closed() {
     assert_eq!(sender.capacity(), 2);
     assert_eq!(sender.depth(), 0);
 
-    assert_eq!(
-        sender.try_enqueue_batch(vec![sample_event("fp1")]),
-        Ok(1)
-    );
+    assert_eq!(sender.try_enqueue_batch(vec![sample_event("fp1")]), Ok(1));
     assert_eq!(sender.depth(), 1);
 
     assert_eq!(

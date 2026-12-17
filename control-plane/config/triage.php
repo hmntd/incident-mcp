@@ -9,7 +9,7 @@ return [
     ],
 
     'llm' => [
-        'driver' => env('LLM_DRIVER', 'ollama'),
+        'driver' => env('LLM_DRIVER') ?: null,
         'embed_driver' => env('LLM_EMBED_DRIVER'),
         'embedding_dimensions' => (int) env('TRIAGE_EMBEDDING_DIMENSIONS', 768),
         'timeout' => (int) env('LLM_TIMEOUT', 120),
@@ -23,9 +23,24 @@ return [
             ],
             'openai' => [
                 'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
+                'embed_base_url' => env('OPENAI_EMBED_BASE_URL'),
                 'api_key' => env('OPENAI_API_KEY'),
                 'chat_model' => env('OPENAI_CHAT_MODEL', 'gpt-4o-mini'),
                 'embed_model' => env('OPENAI_EMBED_MODEL', 'text-embedding-3-small'),
+            ],
+            'qwen' => [
+                'base_url' => env('QWEN_BASE_URL', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'),
+                'embed_base_url' => env('QWEN_EMBED_BASE_URL'),
+                'api_key' => env('QWEN_API_KEY'),
+                'chat_model' => env('QWEN_CHAT_MODEL', 'qwen2.5-coder-32b-instruct'),
+                'embed_model' => env('QWEN_EMBED_MODEL', 'text-embedding-v3'),
+            ],
+            'deepseek' => [
+                'base_url' => env('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1'),
+                'embed_base_url' => env('DEEPSEEK_EMBED_BASE_URL'),
+                'api_key' => env('DEEPSEEK_API_KEY'),
+                'chat_model' => env('DEEPSEEK_CHAT_MODEL', 'deepseek-chat'),
+                'embed_model' => env('DEEPSEEK_EMBED_MODEL', 'nomic-embed-text'),
             ],
             'anthropic' => [
                 'base_url' => env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1'),

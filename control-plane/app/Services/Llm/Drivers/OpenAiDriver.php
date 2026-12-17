@@ -17,11 +17,14 @@ class OpenAiDriver implements LlmDriver
         private readonly string $embedModel,
         private readonly int $dimensions = 768,
         private readonly int $timeout = 120,
+        private readonly string $driverName = 'openai',
+        private readonly ?string $embedBaseUrl = null,
     ) {}
 
     public function chat(string $systemPrompt, string $userPrompt, bool $jsonMode = true): LlmResponse
     {
         $apiKey = $this->requireApiKey();
+        $label = ucfirst($this->driverName);
 
         $payload = [
             'model' => $this->chatModel,
@@ -41,13 +44,13 @@ class OpenAiDriver implements LlmDriver
             ->post(rtrim($this->baseUrl, '/').'/chat/completions', $payload);
 
         if ($response->failed()) {
-            throw new LlmProviderException("OpenAI chat request failed ({$response->status()}): {$response->body()}");
+            throw new LlmProviderException("{$label} chat request failed ({$response->status()}): {$response->body()}");
         }
 
         $data = $response->json();
         $content = (string) data_get($data, 'choices.0.message.content', '');
         if ($content === '') {
-            throw new LlmProviderException('OpenAI returned an empty chat response.');
+            throw new LlmProviderException("{$label} returned an empty chat response.");
         }
 
         $promptTokens = (int) data_get($data, 'usage.prompt_tokens', 0);
@@ -60,32 +63,36 @@ class OpenAiDriver implements LlmDriver
             completionTokens: $completionTokens,
             totalTokens: $totalTokens,
             model: $this->chatModel,
-            driver: 'openai',
+            driver: $this->driverName,
         );
     }
 
     public function embed(string $text): EmbeddingResponse
     {
         $apiKey = $this->requireApiKey();
+        $label = ucfirst($this->driverName);
+        $endpointBase = is_string($this->embedBaseUrl) && trim($this->embedBaseUrl) !== ''
+            ? $this->embedBaseUrl
+            : $this->baseUrl;
 
         $response = Http::timeout($this->timeout)
             ->withToken($apiKey)
             ->acceptJson()
-            ->post(rtrim($this->baseUrl, '/').'/embeddings', [
+            ->post(rtrim($endpointBase, '/').'/embeddings', [
                 'model' => $this->embedModel,
                 'input' => $text,
                 'dimensions' => $this->dimensions,
             ]);
 
         if ($response->failed()) {
-            throw new LlmProviderException("OpenAI embed request failed ({$response->status()}): {$response->body()}");
+            throw new LlmProviderException("{$label} embed request failed ({$response->status()}): {$response->body()}");
         }
 
         $data = $response->json();
         $vector = data_get($data, 'data.0.embedding');
 
         if (! is_array($vector) || $vector === []) {
-            throw new LlmProviderException('OpenAI returned an empty embedding vector.');
+            throw new LlmProviderException("{$label} returned an empty embedding vector.");
         }
 
         $tokens = (int) data_get($data, 'usage.total_tokens', data_get($data, 'usage.prompt_tokens', 0));
@@ -94,14 +101,15 @@ class OpenAiDriver implements LlmDriver
             vector: array_map(static fn (mixed $v): float => (float) $v, $vector),
             tokens: $tokens,
             model: $this->embedModel,
-            driver: 'openai',
+            driver: $this->driverName,
         );
     }
 
     private function requireApiKey(): string
     {
         if (! is_string($this->apiKey) || trim($this->apiKey) === '') {
-            throw new LlmProviderException('OPENAI_API_KEY is not configured.');
+            $envKey = strtoupper($this->driverName).'_API_KEY';
+            throw new LlmProviderException("{$envKey} is not configured.");
         }
 
         return $this->apiKey;

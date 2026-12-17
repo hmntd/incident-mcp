@@ -57,8 +57,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut otlp_shutdown = shutdown_tx.subscribe();
     let mut mcp_shutdown = shutdown_tx.subscribe();
 
-    let otlp_serve = axum::serve(otlp_listener, http::build_router(sender))
-        .with_graceful_shutdown(async move {
+    let otlp_serve =
+        axum::serve(otlp_listener, http::build_router(sender)).with_graceful_shutdown(async move {
             let _ = otlp_shutdown.changed().await;
         });
 

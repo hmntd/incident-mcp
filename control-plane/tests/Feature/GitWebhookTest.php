@@ -20,6 +20,8 @@ class GitWebhookTest extends TestCase
         $this->repo = new InMemoryTriageRepository;
         $this->app->instance(BudgetStore::class, new InMemoryBudgetStore);
         $this->app->instance(TriageRepository::class, $this->repo);
+
+        config()->set('triage.llm.driver', 'ollama');
     }
 
     public function test_stores_commit_diff_with_768_dim_embedding_and_supports_upsert(): void
@@ -86,5 +88,12 @@ class GitWebhookTest extends TestCase
         $this->withHeader('X-Webhook-Secret', 'top-secret')
             ->postJson('/api/webhooks/git', $payload)
             ->assertCreated();
+    }
+
+    public function test_validates_git_webhook_payload(): void
+    {
+        $this->postJson('/api/webhooks/git', ['sha' => 'only-sha'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['repo', 'author', 'message', 'changed_files', 'diff_summary']);
     }
 }

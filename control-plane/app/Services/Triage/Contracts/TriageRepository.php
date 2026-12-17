@@ -46,4 +46,20 @@ interface TriageRepository
      * @return Collection<int, CommitDiff>
      */
     public function recentCommits(int $limit = 10): Collection;
+
+    /**
+     * @return Collection<int, IncidentEpisode>
+     */
+    public function listEpisodes(
+        ?string $status = null,
+        ?string $serviceName = null,
+        int $limit = 50,
+    ): Collection;
+
+    public function findCommitDiff(string $sha): ?CommitDiff;
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function episodeStats(): array;
 }

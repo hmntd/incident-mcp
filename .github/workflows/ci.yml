@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-ingest-mcp:
+    name: Rust (ingest-mcp)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ingest-mcp
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ingest-mcp
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all-targets
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Run security audit
+        run: cargo audit
+
+  php-control-plane:
+    name: PHP / Laravel (control-plane)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: control-plane
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pgsql, pdo_pgsql, redis, mbstring, xml, curl, zip
+          tools: composer:v2
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@v4
+        with:
+          path: control-plane/vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('control-plane/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: PHP syntax lint
+        run: find app config routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Check Laravel Pint style
+        run: ./vendor/bin/pint --test
+
+      - name: Run PHPUnit test suite
+        run: php artisan test
+
+      - name: Run Composer security audit
+        run: composer audit --locked
+
+  frontend-control-plane:
+    name: Frontend / Vue + TS (control-plane)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: control-plane
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: control-plane/package-lock.json
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Vite production build
+        run: npm run build
+
+      - name: Run npm security audit
+        run: npm audit --audit-level=high
+
+  security-and-infra:
+    name: Security & Infra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for hardcoded secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose config -q
+          bash -n scripts/add-local-llm.sh
+          bash -n control-plane/docker/entrypoint.sh
+          for provider in qwen deepseek ollama; do
+            ./scripts/add-local-llm.sh "$provider" --output "/tmp/compose-${provider}.yml"
+            docker compose -f docker-compose.yml -f "/tmp/compose-${provider}.yml" config -q
+          done
+
+      - name: Validate simulator scripts
+        run: |
+          bash -n simulator/run.sh
+          php -l simulator/seed_postmortems.php
+          php -l simulator/sample-service/pool.php
+          php -l simulator/sample-service/test.php

@@ -139,16 +139,17 @@ async fn send_http(
 
 async fn open_sse_stream(addr: SocketAddr) -> (BufReader<TcpStream>, bool) {
     let mut stream = TcpStream::connect(addr).await.unwrap();
-    let req = format!(
-        "GET /mcp/sse HTTP/1.1\r\nHost: {addr}\r\nAccept: text/event-stream\r\n\r\n"
-    );
+    let req = format!("GET /mcp/sse HTTP/1.1\r\nHost: {addr}\r\nAccept: text/event-stream\r\n\r\n");
     stream.write_all(req.as_bytes()).await.unwrap();
     stream.flush().await.unwrap();
 
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
     reader.read_line(&mut status_line).await.unwrap();
-    assert!(status_line.contains("200"), "unexpected status: {status_line}");
+    assert!(
+        status_line.contains("200"),
+        "unexpected status: {status_line}"
+    );
 
     let mut chunked = false;
     loop {
@@ -295,8 +296,7 @@ async fn stateless_post_error_handling_and_rate_limiting() {
     assert_eq!(body["error"]["code"], -32029);
 
     // Invalid JSON -> 400 + PARSE_ERROR
-    let (status, _, body) =
-        send_http(addr, "POST", "/mcp/messages", &[], Some("{not-json")).await;
+    let (status, _, body) = send_http(addr, "POST", "/mcp/messages", &[], Some("{not-json")).await;
     assert_eq!(status, 400);
     assert_eq!(body["error"]["code"], PARSE_ERROR);
 

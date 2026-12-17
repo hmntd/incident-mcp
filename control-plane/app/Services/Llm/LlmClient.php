@@ -56,9 +56,34 @@ class LlmClient
         return $response;
     }
 
+    public function configuredDriver(): ?string
+    {
+        $raw = config('triage.llm.driver');
+        if (! is_string($raw)) {
+            return null;
+        }
+
+        $trimmed = strtolower(trim($raw));
+        if ($trimmed === '' || $trimmed === 'none') {
+            return null;
+        }
+
+        return $trimmed;
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->configuredDriver() !== null;
+    }
+
     private function resolveChatDriver(): LlmDriver
     {
-        $driverName = strtolower((string) config('triage.llm.driver', 'ollama'));
+        $driverName = $this->configuredDriver();
+        if ($driverName === null) {
+            throw new LlmProviderException(
+                'No LLM driver configured. Set LLM_DRIVER in .env or run ./scripts/add-local-llm.sh <qwen|deepseek|ollama>.'
+            );
+        }
 
         return $this->makeDriver($driverName);
     }
@@ -66,10 +91,14 @@ class LlmClient
     private function resolveEmbedDriver(): LlmDriver
     {
         $configured = config('triage.llm.embed_driver');
-        $chatDriver = strtolower((string) config('triage.llm.driver', 'ollama'));
+        $chatDriver = $this->configuredDriver();
 
         if (is_string($configured) && trim($configured) !== '') {
             $driverName = strtolower(trim($configured));
+        } elseif ($chatDriver === null) {
+            throw new LlmProviderException(
+                'No LLM driver configured. Set LLM_DRIVER in .env or run ./scripts/add-local-llm.sh <qwen|deepseek|ollama>.'
+            );
         } elseif ($chatDriver === 'anthropic') {
             $driverName = 'ollama';
         } else {
@@ -99,6 +128,28 @@ class LlmClient
                 embedModel: (string) ($cfg['embed_model'] ?? 'text-embedding-3-small'),
                 dimensions: $dimensions,
                 timeout: $timeout,
+                driverName: 'openai',
+                embedBaseUrl: $cfg['embed_base_url'] ?? null,
+            ),
+            'qwen' => new OpenAiDriver(
+                baseUrl: (string) ($cfg['base_url'] ?? 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'),
+                apiKey: $cfg['api_key'] ?? null,
+                chatModel: (string) ($cfg['chat_model'] ?? 'qwen2.5-coder-32b-instruct'),
+                embedModel: (string) ($cfg['embed_model'] ?? 'text-embedding-v3'),
+                dimensions: $dimensions,
+                timeout: $timeout,
+                driverName: 'qwen',
+                embedBaseUrl: $cfg['embed_base_url'] ?? null,
+            ),
+            'deepseek' => new OpenAiDriver(
+                baseUrl: (string) ($cfg['base_url'] ?? 'https://api.deepseek.com/v1'),
+                apiKey: $cfg['api_key'] ?? null,
+                chatModel: (string) ($cfg['chat_model'] ?? 'deepseek-chat'),
+                embedModel: (string) ($cfg['embed_model'] ?? 'nomic-embed-text'),
+                dimensions: $dimensions,
+                timeout: $timeout,
+                driverName: 'deepseek',
+                embedBaseUrl: $cfg['embed_base_url'] ?? null,
             ),
             'anthropic' => new AnthropicDriver(
                 baseUrl: (string) ($cfg['base_url'] ?? 'https://api.anthropic.com/v1'),

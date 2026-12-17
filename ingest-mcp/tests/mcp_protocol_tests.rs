@@ -180,10 +180,7 @@ async fn lifecycle_and_tools_list_return_expected_metadata() {
     {
         HandleOutcome::Response(resp) => {
             let tools = resp.result.unwrap()["tools"].as_array().unwrap().clone();
-            let names: Vec<&str> = tools
-                .iter()
-                .map(|t| t["name"].as_str().unwrap())
-                .collect();
+            let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
             assert_eq!(
                 names,
                 vec![
@@ -222,7 +219,12 @@ async fn all_four_tools_execute_clamp_and_validate_params() {
     };
     let result = resp.result.unwrap();
     assert_eq!(result["isError"], false);
-    assert!(result["content"][0]["text"].as_str().unwrap().contains("DB pool exhausted"));
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("DB pool exhausted")
+    );
     assert_eq!(
         *store.last_episode_filter.lock().unwrap(),
         Some(EpisodeFilter {
@@ -251,7 +253,12 @@ async fn all_four_tools_execute_clamp_and_validate_params() {
     };
     let result = resp.result.unwrap();
     assert_eq!(result["isError"], false);
-    assert!(result["content"][0]["text"].as_str().unwrap().contains("trace-xyz"));
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("trace-xyz")
+    );
 
     // 3. find_suspect_commits with clamping below 1
     let out = server
@@ -369,7 +376,12 @@ async fn store_errors_and_rate_limiter_denials_are_surfaced_cleanly() {
     };
     let result = resp.result.unwrap();
     assert_eq!(result["isError"], true);
-    assert!(result["content"][0]["text"].as_str().unwrap().contains("postgres timeout"));
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("postgres timeout")
+    );
 
     let limited_server = McpServer::new(MockStore::default(), DenyLimiter);
     let out = limited_server
@@ -406,7 +418,9 @@ impl McpStore for MockStoreRef {
         service_name: &str,
         since_minutes: i64,
     ) -> Result<Vec<CommitDiffRecord>, String> {
-        self.0.find_suspect_commits(service_name, since_minutes).await
+        self.0
+            .find_suspect_commits(service_name, since_minutes)
+            .await
     }
 
     async fn search_similar_incidents(

@@ -13,6 +13,7 @@ use App\Services\Triage\HybridSearchService;
 use App\Services\Triage\SandboxVerifier;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -38,6 +39,15 @@ class TriageIncidentJob implements ShouldQueue
     ): void {
         $episode = $repository->findEpisode($this->episodeId);
         if ($episode === null || $episode->status === IncidentEpisode::STATUS_RESOLVED) {
+            return;
+        }
+
+        if (! $llm->isConfigured()) {
+            Log::warning('Skipping autonomous triage because no LLM driver is configured.', [
+                'episode_id' => $episode->id,
+            ]);
+            $this->resetStatusToOpen($repository, $episode);
+
             return;
         }
 
@@ -110,7 +120,7 @@ class TriageIncidentJob implements ShouldQueue
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, TelemetryEvent>  $events
+     * @param  Collection<int, TelemetryEvent>  $events
      */
     private function buildQueryText(IncidentEpisode $episode, mixed $events): string
     {
@@ -162,9 +172,9 @@ PROMPT;
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, TelemetryEvent>  $events
+     * @param  Collection<int, TelemetryEvent>  $events
      * @param  array{postmortems: array<int, array<string, mixed>>, commits: array<int, array<string, mixed>>}  $searchMatches
-     * @param  \Illuminate\Support\Collection<int, CommitDiff>  $recentCommits
+     * @param  Collection<int, CommitDiff>  $recentCommits
      */
     private function buildUserPrompt(
         IncidentEpisode $episode,

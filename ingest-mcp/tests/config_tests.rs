@@ -19,7 +19,10 @@ fn missing_required_vars_fail_fast() {
         Err(ConfigError::MissingEnv("DATABASE_URL"))
     );
 
-    let only_db = lookup_from(&[("DATABASE_URL", "postgres://postgres:secret@127.0.0.1:5432/db")]);
+    let only_db = lookup_from(&[(
+        "DATABASE_URL",
+        "postgres://postgres:secret@127.0.0.1:5432/db",
+    )]);
     assert_eq!(
         Config::from_lookup(only_db),
         Err(ConfigError::MissingEnv("REDIS_URL"))
@@ -38,7 +41,10 @@ fn missing_required_vars_fail_fast() {
 #[test]
 fn minimal_env_populates_defaults() {
     let lookup = lookup_from(&[
-        ("DATABASE_URL", "postgres://postgres:secret@127.0.0.1:5432/incident_mcp"),
+        (
+            "DATABASE_URL",
+            "postgres://postgres:secret@127.0.0.1:5432/incident_mcp",
+        ),
         ("REDIS_URL", "redis://127.0.0.1:6379"),
     ]);
 
@@ -59,7 +65,10 @@ fn minimal_env_populates_defaults() {
 #[test]
 fn custom_overrides_and_invalid_numeric_values() {
     let custom = lookup_from(&[
-        ("DATABASE_URL", "postgres://postgres:secret@db:5432/incident_mcp"),
+        (
+            "DATABASE_URL",
+            "postgres://postgres:secret@db:5432/incident_mcp",
+        ),
         ("REDIS_URL", "redis://redis:6379"),
         ("OTLP_BIND_ADDR", "127.0.0.1:5318"),
         ("MCP_BIND_ADDR", "127.0.0.1:5319"),
@@ -78,7 +87,10 @@ fn custom_overrides_and_invalid_numeric_values() {
     assert_eq!(cfg.mcp_rate_limit_refill_per_sec, 2.5);
 
     let zero_pool = lookup_from(&[
-        ("DATABASE_URL", "postgres://postgres:secret@db:5432/incident_mcp"),
+        (
+            "DATABASE_URL",
+            "postgres://postgres:secret@db:5432/incident_mcp",
+        ),
         ("REDIS_URL", "redis://redis:6379"),
         ("PG_MAX_CONNECTIONS", "0"),
     ]);
@@ -91,7 +103,10 @@ fn custom_overrides_and_invalid_numeric_values() {
     );
 
     let zero_rate_cap = lookup_from(&[
-        ("DATABASE_URL", "postgres://postgres:secret@db:5432/incident_mcp"),
+        (
+            "DATABASE_URL",
+            "postgres://postgres:secret@db:5432/incident_mcp",
+        ),
         ("REDIS_URL", "redis://redis:6379"),
         ("MCP_RATE_LIMIT_CAPACITY", "0"),
     ]);
@@ -105,7 +120,10 @@ fn custom_overrides_and_invalid_numeric_values() {
 
     for invalid_refill in ["0", "-1.0", "NaN", "abc"] {
         let bad_refill = lookup_from(&[
-            ("DATABASE_URL", "postgres://postgres:secret@db:5432/incident_mcp"),
+            (
+                "DATABASE_URL",
+                "postgres://postgres:secret@db:5432/incident_mcp",
+            ),
             ("REDIS_URL", "redis://redis:6379"),
             ("MCP_RATE_LIMIT_REFILL_PER_SEC", invalid_refill),
         ]);
@@ -119,7 +137,10 @@ fn custom_overrides_and_invalid_numeric_values() {
     }
 
     let non_numeric_cap = lookup_from(&[
-        ("DATABASE_URL", "postgres://postgres:secret@db:5432/incident_mcp"),
+        (
+            "DATABASE_URL",
+            "postgres://postgres:secret@db:5432/incident_mcp",
+        ),
         ("REDIS_URL", "redis://redis:6379"),
         ("INGEST_CHANNEL_CAPACITY", "abc"),
     ]);

@@ -79,22 +79,26 @@ class PgTextArray implements CastsAttributes
             if ($escaped) {
                 $current .= $ch;
                 $escaped = false;
+
                 continue;
             }
 
             if ($ch === '\\') {
                 $escaped = true;
+
                 continue;
             }
 
             if ($ch === '"') {
                 $inQuotes = ! $inQuotes;
+
                 continue;
             }
 
             if ($ch === ',' && ! $inQuotes) {
                 $items[] = $current;
                 $current = '';
+
                 continue;
             }
 

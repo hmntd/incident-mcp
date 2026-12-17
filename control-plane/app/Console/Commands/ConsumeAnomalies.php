@@ -51,6 +51,7 @@ class ConsumeAnomalies extends Command
                     return self::FAILURE;
                 }
                 sleep(1);
+
                 continue;
             }
 

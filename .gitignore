@@ -10,3 +10,5 @@
 # Local env & data
 .env
 *.log
+docker-compose.llm.yml
+docker-compose.override.yml

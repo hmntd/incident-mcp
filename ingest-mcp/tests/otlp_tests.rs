@@ -54,7 +54,13 @@ fn logs_filter_and_extract_both_time_formats() {
     assert_eq!(events[0].message, "pool exhausted");
     assert_eq!(events[0].trace_id, "0123456789abcdef0123456789abcdef");
     assert_eq!(events[0].span_id, "0123456789abcdef");
-    assert!(events[0].stack_trace.as_deref().unwrap().contains("Pool.acquire"));
+    assert!(
+        events[0]
+            .stack_trace
+            .as_deref()
+            .unwrap()
+            .contains("Pool.acquire")
+    );
     assert_eq!(events[0].time.timestamp(), 1_734_192_001);
 
     assert_eq!(events[1].severity, Severity::Fatal);
@@ -126,11 +132,13 @@ fn traces_classify_errors_latency_breaches_and_ok_spans() {
 
     assert_eq!(events[1].severity, Severity::Error);
     assert_eq!(events[1].message, "upstream 502");
-    assert!(events[1]
-        .stack_trace
-        .as_deref()
-        .unwrap()
-        .contains("RefundHandler.run"));
+    assert!(
+        events[1]
+            .stack_trace
+            .as_deref()
+            .unwrap()
+            .contains("RefundHandler.run")
+    );
 
     assert_eq!(events[2].severity, Severity::Error);
     assert_eq!(events[2].message, "POST /capture");

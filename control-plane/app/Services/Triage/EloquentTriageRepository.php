@@ -41,6 +41,10 @@ class EloquentTriageRepository implements TriageRepository
 
     public function findEpisode(string $episodeId): ?IncidentEpisode
     {
+        if (! Str::isUuid($episodeId)) {
+            return null;
+        }
+
         return IncidentEpisode::find($episodeId);
     }
 
@@ -78,6 +82,99 @@ class EloquentTriageRepository implements TriageRepository
             ->orderByDesc('committed_at')
             ->limit($limit)
             ->get();
+    }
+
+    public function listEpisodes(
+        ?string $status = null,
+        ?string $serviceName = null,
+        int $limit = 50,
+    ): Collection {
+        $query = IncidentEpisode::query();
+
+        if ($status === 'active') {
+            $query->whereIn('status', [
+                IncidentEpisode::STATUS_OPEN,
+                IncidentEpisode::STATUS_TRIAGING,
+                IncidentEpisode::STATUS_MITIGATED,
+            ]);
+        } elseif ($status !== null && $status !== '') {
+            $query->where('status', $status);
+        }
+
+        if ($serviceName !== null && $serviceName !== '') {
+            $query->where('service_name', $serviceName);
+        }
+
+        return $query
+            ->orderByDesc('last_seen_at')
+            ->limit(max(1, min(200, $limit)))
+            ->get();
+    }
+
+    public function findCommitDiff(string $sha): ?CommitDiff
+    {
+        return CommitDiff::find($sha);
+    }
+
+    public function episodeStats(): array
+    {
+        $episodes = IncidentEpisode::query()->get([
+            'service_name',
+            'status',
+            'occurrence_count',
+            'tokens_consumed',
+            'root_cause_report',
+        ]);
+
+        return $this->computeStatsFromCollection($episodes);
+    }
+
+    /**
+     * @param  Collection<int, IncidentEpisode>  $episodes
+     * @return array<string, mixed>
+     */
+    private function computeStatsFromCollection(Collection $episodes): array
+    {
+        $open = 0;
+        $triaging = 0;
+        $mitigated = 0;
+        $resolved = 0;
+        $occurrences = 0;
+        $tokens = 0;
+        $verified = 0;
+        $services = [];
+
+        foreach ($episodes as $ep) {
+            match ($ep->status) {
+                IncidentEpisode::STATUS_OPEN => $open++,
+                IncidentEpisode::STATUS_TRIAGING => $triaging++,
+                IncidentEpisode::STATUS_MITIGATED => $mitigated++,
+                IncidentEpisode::STATUS_RESOLVED => $resolved++,
+                default => null,
+            };
+
+            $occurrences += (int) $ep->occurrence_count;
+            $tokens += (int) $ep->tokens_consumed;
+            if ((bool) data_get($ep->decodedReport(), 'verification.verified', false)) {
+                $verified++;
+            }
+            $services[$ep->service_name] = true;
+        }
+
+        $serviceList = array_keys($services);
+        sort($serviceList);
+
+        return [
+            'total_episodes' => $episodes->count(),
+            'open_count' => $open,
+            'triaging_count' => $triaging,
+            'mitigated_count' => $mitigated,
+            'resolved_count' => $resolved,
+            'total_occurrences' => $occurrences,
+            'total_tokens_consumed' => $tokens,
+            'verified_mitigations' => $verified,
+            'services' => $serviceList,
+        ];
     }
 
     /**

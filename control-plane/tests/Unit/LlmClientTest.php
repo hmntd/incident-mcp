@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\Llm\Contracts\BudgetStore;
+use App\Services\Llm\Exceptions\LlmProviderException;
 use App\Services\Llm\Exceptions\TokenBudgetExceededException;
 use App\Services\Llm\LlmClient;
 use App\Services\Llm\TokenBudgetGuard;
@@ -79,11 +80,56 @@ class LlmClientTest extends TestCase
         config()->set('triage.llm.drivers.gemini.api_key', 'test-gemini-key');
         $this->assertSame('gemini', $client->complete('sys', 'user')->driver);
         $this->assertSame('gemini', $client->embed('hello')->driver);
+
+        Http::fake([
+            'qwen-llm:8080/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => '{"summary":"qwen ok"}']]],
+                'usage' => ['total_tokens' => 20],
+            ]),
+            'embed-llm:8080/v1/embeddings' => Http::response([
+                'data' => [['embedding' => $vector]],
+                'usage' => ['total_tokens' => 6],
+            ]),
+            'deepseek-llm:8080/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => '{"summary":"deepseek ok"}']]],
+                'usage' => ['total_tokens' => 22],
+            ]),
+        ]);
+
+        // Qwen (with split embed_base_url)
+        config()->set('triage.llm.driver', 'qwen');
+        config()->set('triage.llm.drivers.qwen.base_url', 'http://qwen-llm:8080/v1');
+        config()->set('triage.llm.drivers.qwen.embed_base_url', 'http://embed-llm:8080/v1');
+        config()->set('triage.llm.drivers.qwen.api_key', 'local');
+        $this->assertSame('qwen', $client->complete('sys', 'user')->driver);
+        $this->assertSame('qwen', $client->embed('hello')->driver);
+
+        // DeepSeek (with split embed_base_url)
+        config()->set('triage.llm.driver', 'deepseek');
+        config()->set('triage.llm.drivers.deepseek.base_url', 'http://deepseek-llm:8080/v1');
+        config()->set('triage.llm.drivers.deepseek.embed_base_url', 'http://embed-llm:8080/v1');
+        config()->set('triage.llm.drivers.deepseek.api_key', 'local');
+        $this->assertSame('deepseek', $client->complete('sys', 'user')->driver);
+        $this->assertSame('deepseek', $client->embed('hello')->driver);
+    }
+
+    public function test_unconfigured_driver_reports_not_configured_and_throws(): void
+    {
+        config()->set('triage.llm.driver', null);
+        config()->set('triage.llm.embed_driver', null);
+
+        $client = new LlmClient(new TokenBudgetGuard($this->inMemoryBudgetStore()));
+        $this->assertFalse($client->isConfigured());
+        $this->assertNull($client->configuredDriver());
+
+        $this->expectException(LlmProviderException::class);
+        $client->complete('sys', 'user');
     }
 
     public function test_budget_guard_blocks_http_call_when_exhausted(): void
     {
         Http::fake();
+        config()->set('triage.llm.driver', 'ollama');
         config()->set('triage.budgets.daily_max_tokens', 10);
 
         $store = $this->inMemoryBudgetStore();

@@ -128,12 +128,9 @@ where
             "inspect_trace_waterfall" => self.call_inspect_trace_waterfall(id, &args).await,
             "find_suspect_commits" => self.call_find_suspect_commits(id, &args).await,
             "search_similar_incidents" => self.call_search_similar_incidents(id, &args).await,
-            unknown => JsonRpcResponse::err(
-                id,
-                INVALID_PARAMS,
-                format!("Unknown tool: {unknown}"),
-                None,
-            ),
+            unknown => {
+                JsonRpcResponse::err(id, INVALID_PARAMS, format!("Unknown tool: {unknown}"), None)
+            }
         }
     }
 
@@ -245,7 +242,11 @@ where
             Err(msg) => return JsonRpcResponse::err(id, INVALID_PARAMS, msg, None),
         };
 
-        match self.store.search_similar_incidents(&query_text, limit).await {
+        match self
+            .store
+            .search_similar_incidents(&query_text, limit)
+            .await
+        {
             Ok(postmortems) => JsonRpcResponse::ok(
                 id,
                 tool_text_result(

@@ -143,7 +143,10 @@ impl RedisAnomalyPublisher {
 }
 
 impl AnomalyPublisher for RedisAnomalyPublisher {
-    async fn record_and_publish(&mut self, event: &TelemetryEvent) -> Result<Option<String>, String> {
+    async fn record_and_publish(
+        &mut self,
+        event: &TelemetryEvent,
+    ) -> Result<Option<String>, String> {
         let conn = self
             .ensure_connection()
             .await
@@ -152,10 +155,7 @@ impl AnomalyPublisher for RedisAnomalyPublisher {
         let dedup_key = format!("dedup:{}:{}", event.service_name, event.fingerprint);
 
         let result: Result<Option<String>, redis::RedisError> = async {
-            let count: i64 = redis::cmd("INCR")
-                .arg(&dedup_key)
-                .query_async(conn)
-                .await?;
+            let count: i64 = redis::cmd("INCR").arg(&dedup_key).query_async(conn).await?;
 
             if count == 1 {
                 let _: () = redis::cmd("EXPIRE")

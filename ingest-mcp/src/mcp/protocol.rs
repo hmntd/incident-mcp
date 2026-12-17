@@ -49,12 +49,7 @@ impl JsonRpcResponse {
         }
     }
 
-    pub fn err(
-        id: Value,
-        code: i32,
-        message: impl Into<String>,
-        data: Option<Value>,
-    ) -> Self {
+    pub fn err(id: Value, code: i32, message: impl Into<String>, data: Option<Value>) -> Self {
         Self {
             jsonrpc: JSONRPC_VERSION.to_string(),
             id,

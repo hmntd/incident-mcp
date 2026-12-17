@@ -147,7 +147,14 @@ where
     let (session_id, rx) = state.sessions.create_session().await;
     let endpoint_uri = format!("/mcp/messages?sessionId={session_id}");
 
-    if let Some(tx) = state.sessions.sessions.read().await.get(&session_id).cloned() {
+    if let Some(tx) = state
+        .sessions
+        .sessions
+        .read()
+        .await
+        .get(&session_id)
+        .cloned()
+    {
         let _ = tx
             .send(Ok(Event::default().event("endpoint").data(endpoint_uri)))
             .await;
@@ -172,19 +179,19 @@ where
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    if let Some(sid) = session_id {
-        if !state.sessions.has_session(sid).await {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(JsonRpcResponse::err(
-                    Value::Null,
-                    -32004,
-                    format!("Unknown or expired SSE session: {sid}"),
-                    None,
-                )),
-            )
-                .into_response();
-        }
+    if let Some(sid) = session_id
+        && !state.sessions.has_session(sid).await
+    {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(JsonRpcResponse::err(
+                Value::Null,
+                -32004,
+                format!("Unknown or expired SSE session: {sid}"),
+                None,
+            )),
+        )
+            .into_response();
     }
 
     let req: JsonRpcRequest = match serde_json::from_str(&body) {
