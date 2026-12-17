@@ -1,0 +1,10 @@
+[advisories]
+ignore = [
+    # Unreachable optional dependency (sqlx-sqlite -> libsqlite3-sys): ingest-mcp only enables the sqlx postgres driver;
+    # Cargo still records optional workspace/crate dependencies in Cargo.lock. Verified empty in `cargo tree -e all -i libsqlite3-sys`.
+    "RUSTSEC-2026-0459",
+
+    # Unreachable optional dependency (sqlx-mysql -> rsa): ingest-mcp only enables the sqlx postgres driver;
+    # Cargo still records optional workspace/crate dependencies in Cargo.lock. Verified empty in `cargo tree -e all -i rsa`.
+    "RUSTSEC-2023-0071",
+]
