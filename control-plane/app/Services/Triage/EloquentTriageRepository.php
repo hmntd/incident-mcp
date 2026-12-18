@@ -4,6 +4,7 @@ namespace App\Services\Triage;
 
 use App\Models\CommitDiff;
 use App\Models\IncidentEpisode;
+use App\Models\Postmortem;
 use App\Models\TelemetryEvent;
 use App\Services\Triage\Contracts\TriageRepository;
 use Illuminate\Database\QueryException;
@@ -114,6 +115,20 @@ class EloquentTriageRepository implements TriageRepository
     public function findCommitDiff(string $sha): ?CommitDiff
     {
         return CommitDiff::find($sha);
+    }
+
+    public function upsertPostmortemForEpisode(string $episodeId, array $attributes): Postmortem
+    {
+        return Postmortem::updateOrCreate(['episode_id' => $episodeId], $attributes);
+    }
+
+    public function findPostmortemForEpisode(string $episodeId): ?Postmortem
+    {
+        if (! Str::isUuid($episodeId)) {
+            return null;
+        }
+
+        return Postmortem::query()->where('episode_id', $episodeId)->first();
     }
 
     public function episodeStats(): array

@@ -94,10 +94,47 @@ export interface TelemetryEventItem {
     attributes: Record<string, unknown>;
 }
 
+export interface SavedPostmortem {
+    id: string;
+    episode_id: string | null;
+    service_name: string;
+    title: string;
+    symptoms: string;
+    root_cause: string;
+    resolution: string;
+    embedded: boolean;
+    created_at: string | null;
+}
+
+export interface ResolveEpisodePayload {
+    mitigation_pr_url?: string | null;
+    save_as_postmortem?: boolean;
+    postmortem?: {
+        title: string;
+        symptoms: string;
+        root_cause: string;
+        resolution: string;
+    };
+}
+
+export interface ResolveEpisodeResponse {
+    episode: EpisodeSummary;
+    postmortem: SavedPostmortem | null;
+    postmortem_embedded: boolean;
+    embedding_warning: string | null;
+}
+
+export interface RetriageEpisodeResponse {
+    episode: EpisodeSummary;
+    queued: boolean;
+    llm_driver: string | null;
+}
+
 export interface EpisodeDetailResponse {
     episode: EpisodeFull;
     suspected_commit_diff: CommitDiffDetail | null;
     telemetry: TelemetryEventItem[];
+    saved_postmortem: SavedPostmortem | null;
 }
 
 export interface DashboardStats {

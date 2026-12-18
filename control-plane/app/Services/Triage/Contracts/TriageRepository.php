@@ -4,6 +4,7 @@ namespace App\Services\Triage\Contracts;
 
 use App\Models\CommitDiff;
 use App\Models\IncidentEpisode;
+use App\Models\Postmortem;
 use App\Models\TelemetryEvent;
 use Illuminate\Support\Collection;
 
@@ -57,6 +58,13 @@ interface TriageRepository
     ): Collection;
 
     public function findCommitDiff(string $sha): ?CommitDiff;
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public function upsertPostmortemForEpisode(string $episodeId, array $attributes): Postmortem;
+
+    public function findPostmortemForEpisode(string $episodeId): ?Postmortem;
 
     /**
      * @return array<string, mixed>

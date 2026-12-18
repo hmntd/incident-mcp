@@ -18,6 +18,12 @@ class ResolveEpisodeRequest extends FormRequest
     {
         return [
             'mitigation_pr_url' => ['nullable', 'string', 'max:2048'],
+            'save_as_postmortem' => ['sometimes', 'boolean'],
+            'postmortem' => ['required_if:save_as_postmortem,true', 'array'],
+            'postmortem.title' => ['required_if:save_as_postmortem,true', 'string', 'max:255'],
+            'postmortem.symptoms' => ['required_if:save_as_postmortem,true', 'string', 'max:10000'],
+            'postmortem.root_cause' => ['required_if:save_as_postmortem,true', 'string', 'max:10000'],
+            'postmortem.resolution' => ['required_if:save_as_postmortem,true', 'string', 'max:10000'],
         ];
     }
 }

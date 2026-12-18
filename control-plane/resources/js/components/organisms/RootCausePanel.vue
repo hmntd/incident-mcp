@@ -8,10 +8,13 @@ import { formatIsoTime } from '../../utils/formatters';
 defineProps<{
     report: RootCauseReport | null;
     llmConfigured?: boolean;
+    canRetriage?: boolean;
+    triaging?: boolean;
 }>();
 
 const emit = defineEmits<{
     openLlmGuide: [];
+    retriage: [];
 }>();
 </script>
 
@@ -22,12 +25,9 @@ const emit = defineEmits<{
                 <span class="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
                     Root-Cause Report
                 </span>
-                <Tag
-                    v-if="report?.confidence !== null && report?.confidence !== undefined"
-                    :value="`confidence ${Math.round(report.confidence * 100)}%`"
-                    severity="info"
-                    class="font-mono text-[11px]"
-                />
+                <Tag v-if="report?.confidence !== null && report?.confidence !== undefined"
+                    :value="`confidence ${Math.round(report.confidence * 100)}%`" severity="info"
+                    class="font-mono text-[11px]" />
             </div>
         </template>
 
@@ -70,22 +70,17 @@ const emit = defineEmits<{
 
         <div v-else class="space-y-3 py-8 text-center font-mono text-xs text-zinc-500">
             <p v-if="!llmConfigured">
-                No LLM provider is integrated yet. Connect a local or cloud LLM to enable autonomous root-cause analysis.
+                No LLM provider is integrated yet. Connect a local or cloud LLM to enable autonomous root-cause
+                analysis.
             </p>
             <p v-else>
                 Triage report pending. Ensure Laravel Horizon and your configured LLM driver are running.
             </p>
-            <Button
-                v-if="!llmConfigured"
-                type="button"
-                label="How to integrate an LLM"
-                icon="pi pi-microchip-ai"
-                size="small"
-                severity="warn"
-                outlined
-                class="font-mono text-xs"
-                @click="emit('openLlmGuide')"
-            />
+            <Button v-if="!llmConfigured" type="button" label="How to integrate an LLM" icon="pi pi-microchip-ai"
+                size="small" severity="warn" outlined class="font-mono text-xs" @click="emit('openLlmGuide')" />
+            <Button v-else-if="canRetriage" type="button" :label="triaging ? 'Triaging...' : 'Run Triage Now'"
+                icon="pi pi-bolt" size="small" severity="info" outlined :loading="triaging" :disabled="triaging"
+                class="font-mono text-xs" @click="emit('retriage')" />
         </div>
     </Panel>
 </template>

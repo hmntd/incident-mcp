@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Models\CommitDiff;
 use App\Models\IncidentEpisode;
+use App\Models\Postmortem;
 use App\Models\TelemetryEvent;
 use App\Services\Triage\Contracts\TriageRepository;
 use Illuminate\Support\Collection;
@@ -25,6 +26,11 @@ class InMemoryTriageRepository implements TriageRepository
      * @var array<int, TelemetryEvent>
      */
     public array $telemetry = [];
+
+    /**
+     * @var array<string, Postmortem>
+     */
+    public array $postmortems = [];
 
     public function upsertActiveEpisode(
         string $serviceName,
@@ -146,6 +152,33 @@ class InMemoryTriageRepository implements TriageRepository
     public function findCommitDiff(string $sha): ?CommitDiff
     {
         return $this->commits[$sha] ?? null;
+    }
+
+    public function upsertPostmortemForEpisode(string $episodeId, array $attributes): Postmortem
+    {
+        $postmortem = $this->findPostmortemForEpisode($episodeId);
+        if ($postmortem === null) {
+            $postmortem = new Postmortem;
+            $postmortem->id = Str::uuid()->toString();
+            $postmortem->episode_id = $episodeId;
+            $postmortem->created_at = now();
+        }
+
+        $postmortem->fill($attributes);
+        $this->postmortems[$postmortem->id] = $postmortem;
+
+        return $postmortem;
+    }
+
+    public function findPostmortemForEpisode(string $episodeId): ?Postmortem
+    {
+        foreach ($this->postmortems as $postmortem) {
+            if ($postmortem->episode_id === $episodeId) {
+                return $postmortem;
+            }
+        }
+
+        return null;
     }
 
     public function episodeStats(): array

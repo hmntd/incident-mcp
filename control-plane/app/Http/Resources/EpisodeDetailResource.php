@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\CommitDiff;
 use App\Models\IncidentEpisode;
+use App\Models\Postmortem;
 use App\Models\TelemetryEvent;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -20,6 +21,7 @@ class EpisodeDetailResource extends JsonResource
         private readonly IncidentEpisode $episode,
         private readonly ?CommitDiff $commitDiff,
         private readonly Collection $telemetry,
+        private readonly ?Postmortem $savedPostmortem = null,
     ) {
         parent::__construct($episode);
     }
@@ -41,6 +43,9 @@ class EpisodeDetailResource extends JsonResource
                 ? (new CommitDiffResource($this->commitDiff))->resolve($request)
                 : null,
             'telemetry' => TelemetryEventResource::collection($this->telemetry)->resolve($request),
+            'saved_postmortem' => $this->savedPostmortem !== null
+                ? (new PostmortemResource($this->savedPostmortem))->resolve($request)
+                : null,
         ];
     }
 }

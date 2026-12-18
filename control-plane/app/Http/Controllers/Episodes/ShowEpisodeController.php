@@ -25,8 +25,9 @@ class ShowEpisodeController extends Controller
             $episode->fingerprint,
             25,
         );
+        $savedPostmortem = $repository->findPostmortemForEpisode($episode->id);
 
-        return (new EpisodeDetailResource($episode, $commitDiff, $telemetry))
+        return (new EpisodeDetailResource($episode, $commitDiff, $telemetry, $savedPostmortem))
             ->response()
             ->setStatusCode(HttpResponse::HTTP_OK);
     }

@@ -2,8 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\TriageIncidentJob;
 use App\Models\IncidentEpisode;
+use App\Services\Llm\Contracts\BudgetStore;
 use App\Services\Triage\Contracts\TriageRepository;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\Support\InMemoryBudgetStore;
 use Tests\Support\InMemoryTriageRepository;
 use Tests\TestCase;
 
@@ -245,5 +250,159 @@ class EpisodeApiTest extends TestCase
         $this->getJson('/api/episodes?limit=999')
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['limit']);
+    }
+
+    public function test_resolves_and_saves_embedded_postmortem(): void
+    {
+        $this->app->instance(BudgetStore::class, new InMemoryBudgetStore);
+        config()->set('triage.llm.driver', 'ollama');
+        config()->set('triage.llm.drivers.ollama.base_url', 'http://ollama.test:11434');
+
+        $vector = array_fill(0, 768, 0.025);
+        Http::fake([
+            'http://ollama.test:11434/api/embed' => Http::response([
+                'embeddings' => [$vector],
+            ], 200),
+        ]);
+
+        $episode = new IncidentEpisode([
+            'service_name' => 'checkout-api',
+            'fingerprint' => 'fp-pm-embed',
+            'status' => IncidentEpisode::STATUS_MITIGATED,
+            'title' => '[ERROR] checkout-api: pool exhausted',
+            'occurrence_count' => 12,
+            'first_seen_at' => now()->subMinutes(10),
+            'last_seen_at' => now(),
+            'tokens_consumed' => 100,
+        ]);
+        $episode->id = '88888888-8888-4888-8888-888888888888';
+        $this->repo->saveEpisode($episode);
+
+        $res = $this->postJson("/api/episodes/{$episode->id}/resolve", [
+            'mitigation_pr_url' => 'https://github.com/acme/checkout-api/pull/77',
+            'save_as_postmortem' => true,
+            'postmortem' => [
+                'title' => 'Checkout PG Pool Exhaustion',
+                'symptoms' => 'PoolAcquireTimeoutError at pool.php:4',
+                'root_cause' => 'Pool max_connections dropped from 20 to 2.',
+                'resolution' => 'Restored max_connections to 20.',
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('episode.status', 'resolved')
+            ->assertJsonPath('postmortem_embedded', true)
+            ->assertJsonPath('embedding_warning', null)
+            ->assertJsonPath('postmortem.title', 'Checkout PG Pool Exhaustion')
+            ->assertJsonPath('postmortem.embedded', true);
+
+        $pmId = $res->json('postmortem.id');
+        $this->assertNotNull($pmId);
+        $this->assertNotNull($this->repo->findPostmortemForEpisode($episode->id));
+
+        $this->getJson("/api/episodes/{$episode->id}")
+            ->assertOk()
+            ->assertJsonPath('saved_postmortem.id', $pmId)
+            ->assertJsonPath('saved_postmortem.embedded', true);
+    }
+
+    public function test_resolves_and_saves_postmortem_with_fts_fallback_when_no_llm_configured(): void
+    {
+        $this->app->instance(BudgetStore::class, new InMemoryBudgetStore);
+        config()->set('triage.llm.driver', null);
+        config()->set('triage.llm.embed_driver', null);
+
+        $episode = new IncidentEpisode([
+            'service_name' => 'billing-api',
+            'fingerprint' => 'fp-pm-fts',
+            'status' => IncidentEpisode::STATUS_OPEN,
+            'title' => '[ERROR] billing-api: invoice timeout',
+            'occurrence_count' => 4,
+            'first_seen_at' => now()->subMinutes(5),
+            'last_seen_at' => now(),
+            'tokens_consumed' => 0,
+        ]);
+        $episode->id = '99999999-9999-4999-8999-999999999991';
+        $this->repo->saveEpisode($episode);
+
+        $this->postJson("/api/episodes/{$episode->id}/resolve", [
+            'save_as_postmortem' => true,
+            'postmortem' => [
+                'title' => 'Billing Invoice Lock Contention',
+                'symptoms' => 'Timeout acquiring row lock on invoices table',
+                'root_cause' => 'Long-running reporting transaction held locks',
+                'resolution' => 'Moved report query to read replica',
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('episode.status', 'resolved')
+            ->assertJsonPath('postmortem_embedded', false)
+            ->assertJsonPath('postmortem.embedded', false);
+
+        $this->assertNotEmpty($this->repo->findPostmortemForEpisode($episode->id));
+
+        $this->postJson("/api/episodes/{$episode->id}/resolve", [
+            'save_as_postmortem' => true,
+            'postmortem' => [
+                'title' => '',
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'postmortem.title',
+                'postmortem.symptoms',
+                'postmortem.root_cause',
+                'postmortem.resolution',
+            ]);
+    }
+
+    public function test_triggers_manual_retriage_and_enforces_state_guards(): void
+    {
+        Queue::fake();
+
+        $episode = new IncidentEpisode([
+            'service_name' => 'checkout-api',
+            'fingerprint' => 'fp-retriage',
+            'status' => IncidentEpisode::STATUS_OPEN,
+            'title' => '[ERROR] checkout-api: pool exhausted',
+            'occurrence_count' => 6,
+            'first_seen_at' => now()->subMinutes(5),
+            'last_seen_at' => now(),
+            'tokens_consumed' => 0,
+        ]);
+        $episode->id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+        $this->repo->saveEpisode($episode);
+
+        // Missing episode -> 404
+        $this->postJson('/api/episodes/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/triage')
+            ->assertStatus(404);
+
+        // No LLM configured -> 422
+        config()->set('triage.llm.driver', null);
+        $this->postJson("/api/episodes/{$episode->id}/triage")
+            ->assertUnprocessable();
+        Queue::assertNothingPushed();
+
+        // LLM configured -> 202 Accepted and job dispatched
+        config()->set('triage.llm.driver', 'qwen');
+        $this->postJson("/api/episodes/{$episode->id}/triage")
+            ->assertStatus(202)
+            ->assertJsonPath('queued', true)
+            ->assertJsonPath('llm_driver', 'qwen')
+            ->assertJsonPath('episode.status', 'triaging');
+
+        Queue::assertPushed(
+            TriageIncidentJob::class,
+            static fn (TriageIncidentJob $job): bool => $job->episodeId === $episode->id,
+        );
+
+        // Already triaging -> 409 Conflict
+        $this->postJson("/api/episodes/{$episode->id}/triage")
+            ->assertStatus(409);
+
+        // Resolved -> 409 Conflict
+        $episode->status = IncidentEpisode::STATUS_RESOLVED;
+        $this->repo->saveEpisode($episode);
+        $this->postJson("/api/episodes/{$episode->id}/triage")
+            ->assertStatus(409);
     }
 }

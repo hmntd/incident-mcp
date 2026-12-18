@@ -217,8 +217,9 @@ Set `LLM_DRIVER` and its API key in root `.env`, then restart (`docker compose u
 | `ingest-mcp` (`:4318`) | `POST /v1/traces` | OTLP JSON span ingestion (`>2000ms` marked `LATENCY_BREACH`). |
 | `ingest-mcp` (`:4319`) | `GET /health`, `GET /mcp/sse`, `POST /mcp/messages` | MCP SSE stream and JSON-RPC 2.0 endpoint. |
 | `control-plane` (`:8000`) | `GET /api/episodes` | List episodes (`status`, `service_name`, `limit` filters). |
-| `control-plane` (`:8000`) | `GET /api/episodes/{id}` | Detailed episode, telemetry timeline, suspect commit, matched postmortems, report, and patch verification. |
-| `control-plane` (`:8000`) | `POST /api/episodes/{id}/resolve` | Mark an episode as `resolved`. |
+| `control-plane` (`:8000`) | `GET /api/episodes/{id}` | Detailed episode, telemetry timeline, suspect commit, matched postmortems, report, patch verification, and saved postmortem. |
+| `control-plane` (`:8000`) | `POST /api/episodes/{id}/resolve` | Mark an episode as `resolved` and optionally save an embedded (or FTS-fallback) record into `postmortems`. |
+| `control-plane` (`:8000`) | `POST /api/episodes/{id}/triage` | Manually queue `TriageIncidentJob` for an `open` or `mitigated` episode when an LLM is configured. |
 | `control-plane` (`:8000`) | `GET /api/stats` | Dashboard metrics, active services, token budget, and `llm_driver` / `llm_configured`. |
 | `control-plane` (`:8000`) | `POST /api/webhooks/git` | Ingest a Git commit diff into `commit_diffs`. |
 

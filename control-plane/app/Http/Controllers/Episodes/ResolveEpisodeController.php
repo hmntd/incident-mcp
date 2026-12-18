@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Episodes;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ResolveEpisodeRequest;
-use App\Http\Resources\EpisodeResource;
+use App\Http\Resources\ResolveEpisodeResource;
 use App\Models\IncidentEpisode;
 use App\Services\Triage\Contracts\TriageRepository;
+use App\Services\Triage\PostmortemPublisher;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
@@ -16,6 +17,7 @@ class ResolveEpisodeController extends Controller
         string $id,
         ResolveEpisodeRequest $request,
         TriageRepository $repository,
+        PostmortemPublisher $publisher,
     ): JsonResponse {
         $episode = $repository->findEpisode($id);
         if ($episode === null) {
@@ -30,7 +32,18 @@ class ResolveEpisodeController extends Controller
         }
         $repository->saveEpisode($episode);
 
-        return (new EpisodeResource($episode))
+        $postmortem = null;
+        $embedded = false;
+        $embeddingWarning = null;
+
+        if ((bool) ($validated['save_as_postmortem'] ?? false) && isset($validated['postmortem'])) {
+            $published = $publisher->publishFromEpisode($episode, $validated['postmortem']);
+            $postmortem = $published['postmortem'];
+            $embedded = $published['embedded'];
+            $embeddingWarning = $published['embedding_warning'];
+        }
+
+        return (new ResolveEpisodeResource($episode, $postmortem, $embedded, $embeddingWarning))
             ->response()
             ->setStatusCode(HttpResponse::HTTP_OK);
     }

@@ -2,6 +2,9 @@ import type {
     DashboardStats,
     EpisodeDetailResponse,
     EpisodeSummary,
+    ResolveEpisodePayload,
+    ResolveEpisodeResponse,
+    RetriageEpisodeResponse,
     StatusFilter,
 } from '../types/triage';
 
@@ -58,18 +61,25 @@ export async function fetchEpisode(id: string): Promise<EpisodeDetailResponse> {
 
 export async function resolveEpisode(
     id: string,
-    mitigationPrUrl?: string,
-): Promise<EpisodeSummary> {
-    const data = await requestJson<{ episode: EpisodeSummary }>(
+    payload: ResolveEpisodePayload = {},
+): Promise<ResolveEpisodeResponse> {
+    return requestJson<ResolveEpisodeResponse>(
         `/api/episodes/${encodeURIComponent(id)}/resolve`,
         {
             method: 'POST',
-            body: JSON.stringify(
-                mitigationPrUrl ? { mitigation_pr_url: mitigationPrUrl } : {},
-            ),
+            body: JSON.stringify(payload),
         },
     );
-    return data.episode;
+}
+
+export async function retriageEpisode(id: string): Promise<RetriageEpisodeResponse> {
+    return requestJson<RetriageEpisodeResponse>(
+        `/api/episodes/${encodeURIComponent(id)}/triage`,
+        {
+            method: 'POST',
+            body: JSON.stringify({}),
+        },
+    );
 }
 
 export async function fetchStats(): Promise<DashboardStats> {
