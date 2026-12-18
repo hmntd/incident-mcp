@@ -10,7 +10,7 @@ COPY resources ./resources
 
 RUN npm run build
 
-FROM php:8.4-cli-bookworm AS runtime
+FROM dunglas/frankenphp:1-php8.4-bookworm AS runtime
 
 WORKDIR /app
 
@@ -18,14 +18,16 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
         git \
-        libicu-dev \
-        libpq-dev \
-        libzip-dev \
         patch \
         unzip \
-    && docker-php-ext-install -j"$(nproc)" pdo_pgsql pgsql pcntl intl zip opcache \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
+    && install-php-extensions \
+        pdo_pgsql \
+        pgsql \
+        pcntl \
+        intl \
+        zip \
+        opcache \
+        redis \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -39,9 +41,10 @@ COPY --from=frontend /app/public/build ./public/build
 RUN composer dump-autoload --optimize --no-dev \
     && php artisan package:discover --ansi \
     && chmod +x /app/docker/entrypoint.sh \
-    && cp /app/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+    && cp /app/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh \
+    && cp /app/docker/Caddyfile /etc/caddy/Caddyfile
 
 EXPOSE 8000
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]

@@ -16,8 +16,16 @@ SELECT create_hypertable('telemetry_events', 'time');
 CREATE INDEX idx_telemetry_service_fp_time
     ON telemetry_events (service_name, fingerprint, time DESC);
 
+-- Auto-compress telemetry chunks older than 24 hours to shrink storage footprint
+ALTER TABLE telemetry_events SET (
+    timescaledb.compress,
+    timescaledb.compress_segmentby = 'service_name, fingerprint',
+    timescaledb.compress_orderby = 'time DESC'
+);
+SELECT add_compression_policy('telemetry_events', INTERVAL '24 hours', if_not_exists => TRUE);
+
 -- Auto-drop raw telemetry older than 14 days to keep disk usage flat
-SELECT add_retention_policy('telemetry_events', INTERVAL '14 days');
+SELECT add_retention_policy('telemetry_events', INTERVAL '14 days', if_not_exists => TRUE);
 
 
 CREATE TABLE incident_episodes (

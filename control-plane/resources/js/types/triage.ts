@@ -137,6 +137,15 @@ export interface EpisodeDetailResponse {
     saved_postmortem: SavedPostmortem | null;
 }
 
+export interface AuthStatus {
+    auth_enabled: boolean;
+    authenticated: boolean;
+    method: 'open' | 'sso' | 'bearer' | 'cookie' | 'none' | string;
+    identity: string | null;
+    token_enabled: boolean;
+    sso_enabled: boolean;
+}
+
 export interface DashboardStats {
     total_episodes: number;
     open_count: number;

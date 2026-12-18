@@ -61,6 +61,8 @@ fn minimal_env_populates_defaults() {
     assert_eq!(cfg.channel_capacity, DEFAULT_CHANNEL_CAPACITY);
     assert_eq!(cfg.mcp_rate_limit_capacity, 60);
     assert_eq!(cfg.mcp_rate_limit_refill_per_sec, 1.0);
+    assert_eq!(cfg.otlp_auth_token, None);
+    assert_eq!(cfg.mcp_auth_token, None);
 }
 
 #[test]
@@ -78,6 +80,8 @@ fn custom_overrides_and_invalid_numeric_values() {
         ("INGEST_CHANNEL_CAPACITY", "8192"),
         ("MCP_RATE_LIMIT_CAPACITY", "120"),
         ("MCP_RATE_LIMIT_REFILL_PER_SEC", "2.5"),
+        ("OTLP_AUTH_TOKEN", "  otlp-sample-token "),
+        ("MCP_AUTH_TOKEN", "mcp-sample-token"),
     ]);
 
     let cfg = Config::from_lookup(custom).expect("valid custom config");
@@ -88,6 +92,8 @@ fn custom_overrides_and_invalid_numeric_values() {
     assert_eq!(cfg.channel_capacity, 8192);
     assert_eq!(cfg.mcp_rate_limit_capacity, 120);
     assert_eq!(cfg.mcp_rate_limit_refill_per_sec, 2.5);
+    assert_eq!(cfg.otlp_auth_token.as_deref(), Some("otlp-sample-token"));
+    assert_eq!(cfg.mcp_auth_token.as_deref(), Some("mcp-sample-token"));
 
     let zero_pool = lookup_from(&[
         (

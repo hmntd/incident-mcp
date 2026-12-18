@@ -11,12 +11,22 @@ if [[ -f "${SCRIPT_DIR}/.env" ]]; then
     set +a
 fi
 
+read_env_value() {
+    local file="$1"
+    local key="$2"
+    if [[ -f "${file}" ]]; then
+        grep -E "^${key}=" "${file}" | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" || true
+    fi
+}
+
 read_control_plane_env() {
     local key="$1"
-    local env_file="${ROOT_DIR}/control-plane/.env"
-    if [[ -f "${env_file}" ]]; then
-        grep -E "^${key}=" "${env_file}" | head -n1 | cut -d'=' -f2- | tr -d '"' || true
+    local val
+    val="$(read_env_value "${ROOT_DIR}/.env" "${key}")"
+    if [[ -z "${val}" ]]; then
+        val="$(read_env_value "${ROOT_DIR}/control-plane/.env" "${key}")"
     fi
+    printf '%s' "${val}"
 }
 
 OTLP_URL="${OTLP_URL:-http://127.0.0.1:4318}"
@@ -32,6 +42,16 @@ REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 REDIS_PORT="${REDIS_PORT:-$(read_control_plane_env REDIS_PORT)}"
 REDIS_PORT="${REDIS_PORT:-6379}"
 TRIAGE_GIT_WEBHOOK_SECRET="${TRIAGE_GIT_WEBHOOK_SECRET:-$(read_control_plane_env TRIAGE_GIT_WEBHOOK_SECRET)}"
+OTLP_AUTH_TOKEN="${OTLP_AUTH_TOKEN:-$(read_control_plane_env OTLP_AUTH_TOKEN)}"
+MCP_AUTH_TOKEN="${MCP_AUTH_TOKEN:-$(read_control_plane_env MCP_AUTH_TOKEN)}"
+CONTROL_PLANE_AUTH_TOKEN="${CONTROL_PLANE_AUTH_TOKEN:-$(read_control_plane_env CONTROL_PLANE_AUTH_TOKEN)}"
+
+otlp_auth_args=()
+[[ -n "${OTLP_AUTH_TOKEN}" ]] && otlp_auth_args=(-H "Authorization: Bearer ${OTLP_AUTH_TOKEN}")
+mcp_auth_args=()
+[[ -n "${MCP_AUTH_TOKEN}" ]] && mcp_auth_args=(-H "Authorization: Bearer ${MCP_AUTH_TOKEN}")
+cp_auth_args=()
+[[ -n "${CONTROL_PLANE_AUTH_TOKEN}" ]] && cp_auth_args=(-H "Authorization: Bearer ${CONTROL_PLANE_AUTH_TOKEN}")
 
 DRY_RUN=0
 
@@ -135,15 +155,15 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
 fi
 
 echo "==> Pre-flight health checks..."
-for url in "${OTLP_URL}/health" "${MCP_URL}/health" "${CONTROL_PLANE_URL}/api/stats"; do
+for url in "${OTLP_URL}/health" "${MCP_URL}/health" "${CONTROL_PLANE_URL}/up"; do
     code="$(curl -s -o /dev/null -w "%{http_code}" "${url}" || true)"
     if [[ "${code}" != "200" ]]; then
         echo "Service check failed for ${url} (HTTP ${code})." >&2
-        echo "Ensure docker compose, ingest-mcp, and Laravel (serve + horizon + triage:consume) are running." >&2
+        echo "Ensure docker compose, ingest-mcp, and Laravel (FrankenPHP + horizon + triage:consume) are running." >&2
         exit 1
     fi
 done
-stats_json="$(curl -s "${CONTROL_PLANE_URL}/api/stats" || true)"
+stats_json="$(curl -s "${cp_auth_args[@]}" "${CONTROL_PLANE_URL}/api/stats" || true)"
 llm_configured="$(echo "${stats_json}" | jq -r '.llm_configured // false' 2>/dev/null || echo "false")"
 echo "    All HTTP health checks passed (llm_configured=${llm_configured})."
 
@@ -216,6 +236,7 @@ failed_requests=0
 for _ in $(seq 1 "${BURST_COUNT}"); do
     status_code="$(curl -s -o /dev/null -w "%{http_code}" -X POST "${OTLP_URL}/v1/logs" \
         -H "Content-Type: application/json" \
+        "${otlp_auth_args[@]}" \
         -d "${otlp_payload}")"
     if [[ "${status_code}" != "200" ]]; then
         failed_requests=$((failed_requests + 1))
@@ -252,7 +273,7 @@ has_report="false"
 deadline=$((SECONDS + TRIAGE_WAIT_SECONDS))
 
 while [[ "${SECONDS}" -lt "${deadline}" ]]; do
-    episodes_json="$(curl -s "${CONTROL_PLANE_URL}/api/episodes?service_name=checkout-api&limit=5")"
+    episodes_json="$(curl -s "${cp_auth_args[@]}" "${CONTROL_PLANE_URL}/api/episodes?service_name=checkout-api&limit=5")"
     episode_id="$(echo "${episodes_json}" | jq -r '.episodes[0].id // empty')"
     has_report="$(echo "${episodes_json}" | jq -r '.episodes[0].has_report // false')"
     if [[ -n "${episode_id}" && ( "${has_report}" == "true" || "${llm_configured}" != "true" ) ]]; then
@@ -266,7 +287,7 @@ if [[ -z "${episode_id}" ]]; then
     exit 1
 fi
 
-detail_json="$(curl -s "${CONTROL_PLANE_URL}/api/episodes/${episode_id}")"
+detail_json="$(curl -s "${cp_auth_args[@]}" "${CONTROL_PLANE_URL}/api/episodes/${episode_id}")"
 ep_status="$(echo "${detail_json}" | jq -r '.episode.status')"
 ep_count="$(echo "${detail_json}" | jq -r '.episode.occurrence_count')"
 ep_tokens="$(echo "${detail_json}" | jq -r '.episode.tokens_consumed')"
@@ -291,6 +312,7 @@ echo "==> Checking MCP server tool response..."
 mcp_resp="$(curl -s -X POST "${MCP_URL}/mcp/messages" \
     -H "Content-Type: application/json" \
     -H "X-MCP-Client-Id: simulator" \
+    "${mcp_auth_args[@]}" \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_incident_episodes","arguments":{"service_name":"checkout-api","limit":1}}}')"
 echo "    MCP tool response ok: $(echo "${mcp_resp}" | jq -r '(.result.isError // true) == false')"
 

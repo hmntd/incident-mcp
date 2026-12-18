@@ -2,13 +2,17 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::State,
-    http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
+    http::{
+        HeaderMap, StatusCode,
+        header::{CONTENT_TYPE, WWW_AUTHENTICATE},
+    },
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::auth;
 use crate::otlp::{self, TelemetryEvent};
 use crate::otlp_proto;
 use crate::stream::{EnqueueError, IngestSender};
@@ -16,20 +20,25 @@ use crate::stream::{EnqueueError, IngestSender};
 #[derive(Clone)]
 pub struct AppState {
     sender: IngestSender,
+    auth_token: Option<String>,
 }
 
 impl AppState {
-    pub fn new(sender: IngestSender) -> Self {
-        Self { sender }
+    pub fn new(sender: IngestSender, auth_token: Option<String>) -> Self {
+        Self { sender, auth_token }
     }
 }
 
 pub fn build_router(sender: IngestSender) -> Router {
+    build_router_with_auth(sender, None)
+}
+
+pub fn build_router_with_auth(sender: IngestSender, auth_token: Option<String>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/v1/logs", post(ingest_logs))
         .route("/v1/traces", post(ingest_traces))
-        .with_state(AppState::new(sender))
+        .with_state(AppState::new(sender, auth_token))
 }
 
 async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
@@ -48,6 +57,10 @@ async fn ingest_logs(
     headers: HeaderMap,
     body: Bytes,
 ) -> impl IntoResponse {
+    if !auth::is_authorized_http(&headers, state.auth_token.as_deref()) {
+        return unauthorized_json();
+    }
+
     if is_protobuf_content_type(&headers) {
         let payload = match otlp_proto::decode_logs_proto(&body) {
             Ok(req) => req,
@@ -77,6 +90,10 @@ async fn ingest_traces(
     headers: HeaderMap,
     body: Bytes,
 ) -> impl IntoResponse {
+    if !auth::is_authorized_http(&headers, state.auth_token.as_deref()) {
+        return unauthorized_json();
+    }
+
     if is_protobuf_content_type(&headers) {
         let payload = match otlp_proto::decode_traces_proto(&body) {
             Ok(req) => req,
@@ -120,6 +137,15 @@ fn parse_json_payload<T: DeserializeOwned>(body: &[u8]) -> Result<T, Response> {
 
 fn bad_request_json(message: String) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response()
+}
+
+fn unauthorized_json() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(WWW_AUTHENTICATE, "Bearer")],
+        Json(json!({ "error": "unauthorized" })),
+    )
+        .into_response()
 }
 
 fn enqueue_protobuf_response(

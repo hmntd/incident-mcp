@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header::WWW_AUTHENTICATE},
     response::{
         IntoResponse,
         sse::{Event, KeepAlive, Sse},
@@ -20,6 +20,7 @@ use tokio::sync::{RwLock, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 use xxhash_rust::xxh3::xxh3_128;
 
+use crate::auth;
 use crate::mcp::protocol::{JsonRpcRequest, JsonRpcResponse, PARSE_ERROR};
 use crate::mcp::rate_limit::RateLimiter;
 use crate::mcp::server::{HandleOutcome, McpServer};
@@ -89,6 +90,7 @@ impl Default for SessionRegistry {
 pub struct SseState<S, L> {
     server: Arc<McpServer<S, L>>,
     sessions: Arc<SessionRegistry>,
+    auth_token: Option<String>,
 }
 
 impl<S, L> Clone for SseState<S, L> {
@@ -96,6 +98,7 @@ impl<S, L> Clone for SseState<S, L> {
         Self {
             server: Arc::clone(&self.server),
             sessions: Arc::clone(&self.sessions),
+            auth_token: self.auth_token.clone(),
         }
     }
 }
@@ -111,9 +114,21 @@ where
     S: McpStore + 'static,
     L: RateLimiter + 'static,
 {
+    build_router_with_auth(server, None)
+}
+
+pub fn build_router_with_auth<S, L>(
+    server: Arc<McpServer<S, L>>,
+    auth_token: Option<String>,
+) -> Router
+where
+    S: McpStore + 'static,
+    L: RateLimiter + 'static,
+{
     let state = SseState {
         server,
         sessions: Arc::new(SessionRegistry::new()),
+        auth_token,
     };
 
     Router::new()
@@ -139,11 +154,18 @@ where
     )
 }
 
-async fn sse_stream<S, L>(State(state): State<SseState<S, L>>) -> impl IntoResponse
+async fn sse_stream<S, L>(
+    State(state): State<SseState<S, L>>,
+    headers: HeaderMap,
+) -> impl IntoResponse
 where
     S: McpStore + 'static,
     L: RateLimiter + 'static,
 {
+    if !auth::is_authorized_http(&headers, state.auth_token.as_deref()) {
+        return unauthorized_sse_response().into_response();
+    }
+
     let (session_id, rx) = state.sessions.create_session().await;
     let endpoint_uri = format!("/mcp/messages?sessionId={session_id}");
 
@@ -160,7 +182,9 @@ where
             .await;
     }
 
-    Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default())
+    Sse::new(ReceiverStream::new(rx))
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 async fn post_message<S, L>(
@@ -173,6 +197,9 @@ where
     S: McpStore + 'static,
     L: RateLimiter + 'static,
 {
+    if !auth::is_authorized_http(&headers, state.auth_token.as_deref()) {
+        return unauthorized_sse_response().into_response();
+    }
     let session_id = query
         .session_id
         .as_deref()
@@ -250,4 +277,12 @@ fn resolve_client_id(headers: &HeaderMap, session_id: Option<&str>) -> String {
     }
 
     "anonymous".to_string()
+}
+
+fn unauthorized_sse_response() -> impl IntoResponse {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(WWW_AUTHENTICATE, "Bearer")],
+        Json(json!({ "error": "unauthorized" })),
+    )
 }

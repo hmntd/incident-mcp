@@ -1,4 +1,5 @@
 import type {
+    AuthStatus,
     DashboardStats,
     EpisodeDetailResponse,
     EpisodeSummary,
@@ -10,6 +11,7 @@ import type {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, {
+        credentials: 'same-origin',
         headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
@@ -84,4 +86,22 @@ export async function retriageEpisode(id: string): Promise<RetriageEpisodeRespon
 
 export async function fetchStats(): Promise<DashboardStats> {
     return requestJson<DashboardStats>('/api/stats');
+}
+
+export async function fetchAuthStatus(): Promise<AuthStatus> {
+    return requestJson<AuthStatus>('/api/auth/status');
+}
+
+export async function loginWithToken(token: string): Promise<AuthStatus> {
+    return requestJson<AuthStatus>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+    });
+}
+
+export async function logoutAuth(): Promise<AuthStatus> {
+    return requestJson<AuthStatus>('/api/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify({}),
+    });
 }

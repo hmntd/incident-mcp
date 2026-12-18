@@ -15,6 +15,7 @@ use tokio::sync::watch;
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status, transport::Server};
 
+use crate::auth;
 use crate::otlp::{self, TelemetryEvent};
 use crate::otlp_proto;
 use crate::stream::{EnqueueError, IngestSender};
@@ -22,11 +23,21 @@ use crate::stream::{EnqueueError, IngestSender};
 #[derive(Clone)]
 pub struct OtlpGrpcService {
     sender: IngestSender,
+    auth_token: Option<String>,
 }
 
 impl OtlpGrpcService {
-    pub fn new(sender: IngestSender) -> Self {
-        Self { sender }
+    pub fn new(sender: IngestSender, auth_token: Option<String>) -> Self {
+        Self { sender, auth_token }
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn ensure_authorized<T>(&self, request: &Request<T>) -> Result<(), Status> {
+        if auth::is_authorized_grpc(request.metadata(), self.auth_token.as_deref()) {
+            Ok(())
+        } else {
+            Err(Status::unauthenticated("unauthorized"))
+        }
     }
 
     #[allow(clippy::result_large_err)]
@@ -57,6 +68,7 @@ impl LogsService for OtlpGrpcService {
         &self,
         request: Request<ExportLogsServiceRequest>,
     ) -> Result<Response<ExportLogsServiceResponse>, Status> {
+        self.ensure_authorized(&request)?;
         let converted = otlp_proto::from_proto_logs(request.into_inner());
         let (events, _) = otlp::parse_logs(converted);
         self.enqueue(events)?;
@@ -71,6 +83,7 @@ impl TraceService for OtlpGrpcService {
         &self,
         request: Request<ExportTraceServiceRequest>,
     ) -> Result<Response<ExportTraceServiceResponse>, Status> {
+        self.ensure_authorized(&request)?;
         let converted = otlp_proto::from_proto_traces(request.into_inner());
         let (events, _) = otlp::parse_traces(converted);
         self.enqueue(events)?;
@@ -82,9 +95,18 @@ impl TraceService for OtlpGrpcService {
 pub async fn serve_grpc(
     listener: TcpListener,
     sender: IngestSender,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(), tonic::transport::Error> {
+    serve_grpc_with_auth(listener, sender, None, shutdown).await
+}
+
+pub async fn serve_grpc_with_auth(
+    listener: TcpListener,
+    sender: IngestSender,
+    auth_token: Option<String>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), tonic::transport::Error> {
-    let service = OtlpGrpcService::new(sender);
+    let service = OtlpGrpcService::new(sender, auth_token);
 
     Server::builder()
         .add_service(LogsServiceServer::new(service.clone()))

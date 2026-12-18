@@ -8,6 +8,10 @@ defineProps<{
     llmDriver?: string | null;
     llmConfigured?: boolean;
     lastUpdatedAt: string | null;
+    authEnabled?: boolean;
+    authenticated?: boolean;
+    authMethod?: string | null;
+    authIdentity?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -15,6 +19,7 @@ const emit = defineEmits<{
     toggleAutoRefresh: [];
     refresh: [];
     openLlmGuide: [];
+    logout: [];
 }>();
 </script>
 
@@ -109,6 +114,26 @@ const emit = defineEmits<{
                     severity="secondary"
                     outlined
                     class="font-mono text-xs no-underline"
+                />
+
+                <Tag
+                    v-if="authEnabled && authenticated && authMethod === 'sso' && authIdentity"
+                    :value="authIdentity"
+                    severity="secondary"
+                    icon="pi pi-shield"
+                    class="font-mono text-[10px]"
+                />
+
+                <Button
+                    v-if="authEnabled && authenticated && authMethod === 'cookie'"
+                    type="button"
+                    label="Sign Out"
+                    icon="pi pi-sign-out"
+                    size="small"
+                    severity="secondary"
+                    outlined
+                    class="font-mono text-xs"
+                    @click="emit('logout')"
                 />
             </div>
         </div>

@@ -20,6 +20,8 @@ pub struct Config {
     pub channel_capacity: usize,
     pub mcp_rate_limit_capacity: u32,
     pub mcp_rate_limit_refill_per_sec: f64,
+    pub otlp_auth_token: Option<String>,
+    pub mcp_auth_token: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,6 +76,8 @@ impl Config {
             "MCP_RATE_LIMIT_REFILL_PER_SEC",
             DEFAULT_MCP_RATE_LIMIT_REFILL_PER_SEC,
         )?;
+        let otlp_auth_token = optional_nonempty(&lookup, "OTLP_AUTH_TOKEN");
+        let mcp_auth_token = optional_nonempty(&lookup, "MCP_AUTH_TOKEN");
 
         Ok(Self {
             database_url,
@@ -85,6 +89,8 @@ impl Config {
             channel_capacity,
             mcp_rate_limit_capacity,
             mcp_rate_limit_refill_per_sec,
+            otlp_auth_token,
+            mcp_auth_token,
         })
     }
 }

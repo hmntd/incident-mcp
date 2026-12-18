@@ -7,6 +7,10 @@ defineProps<{
     llmDriver?: string | null;
     llmConfigured?: boolean;
     lastUpdatedAt: string | null;
+    authEnabled?: boolean;
+    authenticated?: boolean;
+    authMethod?: string | null;
+    authIdentity?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -14,6 +18,7 @@ const emit = defineEmits<{
     toggleAutoRefresh: [];
     refresh: [];
     openLlmGuide: [];
+    logout: [];
 }>();
 </script>
 
@@ -25,10 +30,15 @@ const emit = defineEmits<{
             :llm-driver="llmDriver"
             :llm-configured="llmConfigured"
             :last-updated-at="lastUpdatedAt"
+            :auth-enabled="authEnabled"
+            :authenticated="authenticated"
+            :auth-method="authMethod"
+            :auth-identity="authIdentity"
             @navigate-home="emit('navigateHome')"
             @toggle-auto-refresh="emit('toggleAutoRefresh')"
             @refresh="emit('refresh')"
             @open-llm-guide="emit('openLlmGuide')"
+            @logout="emit('logout')"
         />
 
         <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">

@@ -50,9 +50,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let otlp_listener = tokio::net::TcpListener::bind(&cfg.otlp_bind_addr).await?;
     let mcp_listener = tokio::net::TcpListener::bind(&cfg.mcp_bind_addr).await?;
 
-    tracing::info!(bind_addr = %cfg.otlp_grpc_bind_addr, "OTLP gRPC ingestor listening");
-    tracing::info!(bind_addr = %cfg.otlp_bind_addr, "OTLP HTTP ingestor listening");
-    tracing::info!(bind_addr = %cfg.mcp_bind_addr, "MCP SSE server listening");
+    tracing::info!(
+        bind_addr = %cfg.otlp_grpc_bind_addr,
+        auth_enabled = cfg.otlp_auth_token.is_some(),
+        "OTLP gRPC ingestor listening"
+    );
+    tracing::info!(
+        bind_addr = %cfg.otlp_bind_addr,
+        auth_enabled = cfg.otlp_auth_token.is_some(),
+        "OTLP HTTP ingestor listening"
+    );
+    tracing::info!(
+        bind_addr = %cfg.mcp_bind_addr,
+        auth_enabled = cfg.mcp_auth_token.is_some(),
+        "MCP SSE server listening"
+    );
 
     let (shutdown_tx, _) = watch::channel(false);
     tokio::spawn(shutdown_signal(shutdown_tx.clone()));
@@ -61,17 +73,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grpc_shutdown = shutdown_tx.subscribe();
     let mut mcp_shutdown = shutdown_tx.subscribe();
 
-    let otlp_serve = axum::serve(otlp_listener, http::build_router(sender.clone()))
-        .with_graceful_shutdown(async move {
-            let _ = otlp_shutdown.changed().await;
-        });
+    let otlp_serve = axum::serve(
+        otlp_listener,
+        http::build_router_with_auth(sender.clone(), cfg.otlp_auth_token.clone()),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = otlp_shutdown.changed().await;
+    });
 
-    let grpc_serve = grpc::serve_grpc(otlp_grpc_listener, sender, grpc_shutdown);
+    let grpc_serve = grpc::serve_grpc_with_auth(
+        otlp_grpc_listener,
+        sender,
+        cfg.otlp_auth_token,
+        grpc_shutdown,
+    );
 
-    let mcp_serve = axum::serve(mcp_listener, sse::build_router(mcp_server))
-        .with_graceful_shutdown(async move {
-            let _ = mcp_shutdown.changed().await;
-        });
+    let mcp_serve = axum::serve(
+        mcp_listener,
+        sse::build_router_with_auth(mcp_server, cfg.mcp_auth_token),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = mcp_shutdown.changed().await;
+    });
 
     tokio::try_join!(
         async { otlp_serve.await.map_err(Box::<dyn std::error::Error>::from) },

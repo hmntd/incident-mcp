@@ -84,4 +84,14 @@ return [
         'pagerduty_routing_key' => env('NOTIFY_PAGERDUTY_ROUTING_KEY'),
         'pagerduty_events_url' => env('NOTIFY_PAGERDUTY_EVENTS_URL', 'https://events.pagerduty.com/v2/enqueue'),
     ],
+
+    'auth' => [
+        'api_token' => env('CONTROL_PLANE_AUTH_TOKEN'),
+        'sso_header' => env('CONTROL_PLANE_SSO_HEADER'),
+        'sso_allowed_emails' => array_values(array_filter(array_map(
+            static fn (string $item): string => strtolower(trim($item)),
+            explode(',', (string) env('CONTROL_PLANE_SSO_ALLOWED_EMAILS', '')),
+        ))),
+        'cookie_name' => 'incident_mcp_token',
+    ],
 ];

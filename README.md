@@ -30,7 +30,7 @@ No LLM or external API key is enabled or required by default: out of the box you
 | Service / Directory | Stack | Ports | Responsibility |
 | --- | --- | --- | --- |
 | **`ingest-mcp/`** | Rust (Axum, Tonic, Tokio, SQLx, xxHash3) | `:4317`, `:4318`, `:4319` | High-throughput OTLP gRPC (`:4317`) & HTTP Protobuf/JSON (`:4318`) ingestor, bounded backpressure queue (`4096` slots), Redis deduplication + Redis Streams producer, and JSON-RPC 2.0 MCP server (`:4319` SSE + `--stdio` CLI) with Redis token-bucket rate limiting. |
-| **`control-plane/`** (API + UI + Horizon + Consumer) | Laravel 13, PHP, Horizon, Vue 3, TypeScript, PrimeVue v4, Tailwind CSS v4 | `:8000` | Consumes `incident:anomalies` via Redis consumer group (`triage:consume`), dispatches `TriageIncidentJob` through Horizon, runs hybrid search (Reciprocal Rank Fusion over `pgvector` cosine distance + PostgreSQL `ts_rank`), enforces per-episode & daily Redis token budgets, verifies generated patches in a sandbox, and serves the dark-mode Triage SPA & Horizon dashboard. |
+| **`control-plane/`** (API + UI + Horizon + Consumer) | Laravel 13, PHP, FrankenPHP, Horizon, Vue 3, TypeScript, PrimeVue v4, Tailwind CSS v4 | `:8000` | Consumes `incident:anomalies` via Redis consumer group (`triage:consume`), dispatches `TriageIncidentJob` through Horizon, runs hybrid search (Reciprocal Rank Fusion over `pgvector` cosine distance + PostgreSQL `ts_rank`), enforces per-episode & daily Redis token budgets, verifies generated patches in a sandbox, and serves the dark-mode Triage SPA & Horizon dashboard over FrankenPHP. |
 | **`postgres`** | TimescaleDB (`timescale/timescaledb-ha:pg18`) + `pgvector` | `:5432` | Stores raw `telemetry_events` (TimescaleDB hypertable with 14-day retention policy), `incident_episodes`, `commit_diffs` (`vector(768)` + `tsvector`), and `postmortems` (`vector(768)` + `tsvector`). |
 | **`redis`** | Redis `8.12-alpine` | `:6379` | Holds deduplication counters (`dedup:{service}:{fp}`), anomaly stream (`incident:anomalies`), MCP token buckets (`mcp:rate:{client}`), LLM token budgets, and Laravel Horizon queues. |
 | **`simulator/`** | Bash, PHP, curl, jq | — | End-to-end outage simulator that seeds historical postmortems, posts a buggy commit diff, fires a burst of 100 identical OTLP errors, and verifies deduplication, triage, MCP output, and UI links. |
@@ -252,6 +252,35 @@ Set `LLM_DRIVER` and its API key in root `.env`, then restart (`docker compose u
 - **`incident_episodes`** — Tracks aggregated incidents with a partial unique index ensuring one active (`open` / `triaging`) episode per `(service_name, fingerprint)`.
 - **`commit_diffs`** — Stores recent Git commits with `vector(768)` HNSW index and generated GIN `tsvector`.
 - **`postmortems`** — Historical incident resolutions with `vector(768)` HNSW index and generated GIN `tsvector`.
+
+---
+
+## Production Hardening
+
+All services stay open out-of-the-box for fast local testing; before exposing `incident-mcp` outside localhost or a private VPC, enable these hardening controls:
+
+### 1. Authentication & Access Control
+
+Set tokens/headers in root `.env` and recreate the containers (`docker compose up -d`):
+
+- **OTLP Ingestor (`:4317` gRPC & `:4318` HTTP):** Set `OTLP_AUTH_TOKEN=...` — requires `Authorization: Bearer <token>` on `/v1/logs`, `/v1/traces`, and gRPC `Export` RPCs (`/health` remains open for Docker healthchecks).
+- **MCP Server (`:4319`):** Set `MCP_AUTH_TOKEN=...` — requires `Authorization: Bearer <token>` on `/mcp/sse` and `/mcp/messages`.
+- **Control Plane UI, `/api/*`, & `/horizon` (`:8000`):**
+  - **Bearer Token + HttpOnly Session Cookie:** Set `CONTROL_PLANE_AUTH_TOKEN=...`. The Vue 3 UI presents an authentication gate calling `POST /api/auth/login` (which issues an `HttpOnly` cookie usable by both `/api/*` and `/horizon`), while API clients can send `Authorization: Bearer <token>`.
+  - **Reverse-Proxy SSO (OAuth2 Proxy / Cloudflare Access / Pomerium):** Set `CONTROL_PLANE_SSO_HEADER=X-Forwarded-Email` (or `Cf-Access-Authenticated-User-Email`), optionally restrict with `CONTROL_PLANE_SSO_ALLOWED_EMAILS=alice@corp.com,bob@corp.com`, and configure `TRUSTED_PROXIES` (e.g., `10.0.0.0/8` or `*`).
+  - **Webhooks (`/api/webhooks/*`):** Protect separately with `TRIAGE_GIT_WEBHOOK_SECRET`, `TRIAGE_GITHUB_WEBHOOK_SECRET` (HMAC-SHA256), and `TRIAGE_GITLAB_WEBHOOK_SECRET`.
+
+### 2. Production Web Runtime (FrankenPHP)
+
+`control-plane` runs on **FrankenPHP** ([`control-plane/Dockerfile`](control-plane/Dockerfile) + [`control-plane/docker/Caddyfile`](control-plane/docker/Caddyfile)) instead of PHP's single-threaded built-in dev server, providing concurrent request handling and built-in `zstd` / `brotli` / `gzip` compression.
+
+### 3. TimescaleDB Compression & Retention Policies
+
+`infra/schema.sql` enables automatic columnar compression for chunks older than **24 hours** (segmented by `(service_name, fingerprint)`) and drops raw `telemetry_events` chunks older than **14 days**. To apply both policies idempotently to an existing Postgres volume:
+
+```bash
+docker exec -i incident-mcp-postgres psql -U postgres -d incident_mcp < infra/policies.sql
+```
 
 ---
 

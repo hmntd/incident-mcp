@@ -42,7 +42,7 @@ class CommitDiffIngestor
             $embedResponse = $this->llm->embed("{$message}\n\n{$diffSummary}");
             $embedding = $embedResponse->vector;
             $dimensions = count($embedding);
-        } catch (LlmProviderException | TokenBudgetExceededException | ConnectionException | GuzzleException $e) {
+        } catch (LlmProviderException|TokenBudgetExceededException|ConnectionException|GuzzleException $e) {
             Log::warning('Failed to generate embedding for incoming commit diff; storing without vector.', [
                 'sha' => $normalizedSha,
                 'error' => $e->getMessage(),
