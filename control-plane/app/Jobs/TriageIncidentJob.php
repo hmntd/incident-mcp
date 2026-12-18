@@ -8,6 +8,7 @@ use App\Models\TelemetryEvent;
 use App\Services\Llm\Exceptions\LlmProviderException;
 use App\Services\Llm\Exceptions\TokenBudgetExceededException;
 use App\Services\Llm\LlmClient;
+use App\Services\Notifications\NotificationDispatcher;
 use App\Services\Triage\Contracts\TriageRepository;
 use App\Services\Triage\HybridSearchService;
 use App\Services\Triage\SandboxVerifier;
@@ -36,6 +37,7 @@ class TriageIncidentJob implements ShouldQueue
         LlmClient $llm,
         HybridSearchService $search,
         SandboxVerifier $verifier,
+        ?NotificationDispatcher $notifications = null,
     ): void {
         $episode = $repository->findEpisode($this->episodeId);
         if ($episode === null || $episode->status === IncidentEpisode::STATUS_RESOLVED) {
@@ -107,6 +109,13 @@ class TriageIncidentJob implements ShouldQueue
                 ? IncidentEpisode::STATUS_MITIGATED
                 : IncidentEpisode::STATUS_OPEN;
             $repository->saveEpisode($episode);
+
+            $dispatcher = $notifications ?? app(NotificationDispatcher::class);
+            if ($verification->verified && $dispatcher->hasEnabledChannels()) {
+                SendIncidentNotificationJob::dispatch(
+                    $dispatcher->buildPatchVerified($episode, $report)->toArray(),
+                )->onQueue((string) config('triage.stream.queue', 'triage'));
+            }
         } catch (TokenBudgetExceededException $e) {
             Log::warning('Incident triage halted by token budget guard.', [
                 'episode_id' => $episode->id,

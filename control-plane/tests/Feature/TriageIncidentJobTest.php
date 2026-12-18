@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendIncidentNotificationJob;
 use App\Jobs\TriageIncidentJob;
 use App\Models\IncidentEpisode;
 use App\Services\Llm\Contracts\BudgetStore;
@@ -11,6 +12,7 @@ use App\Services\Triage\HybridSearchService;
 use App\Services\Triage\SandboxVerifier;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\Support\InMemoryBudgetStore;
 use Tests\Support\InMemoryTriageRepository;
@@ -137,6 +139,9 @@ DIFF;
             ]),
         ]);
 
+        Queue::fake();
+        config()->set('triage.notifications.discord_webhook_url', 'https://discord.test/api/webhooks/123');
+
         $job = new TriageIncidentJob($episode->id);
         $job->handle(
             $this->repo,
@@ -157,5 +162,13 @@ DIFF;
         $this->assertSame('verified', $report['verification']['status']);
         $this->assertNotEmpty($report['matched_postmortems']);
         $this->assertNotEmpty($report['matched_commits']);
+
+        Queue::assertPushedOn(
+            'triage',
+            SendIncidentNotificationJob::class,
+            static fn (SendIncidentNotificationJob $job): bool => ($job->notificationPayload['episode_id'] ?? null) === $episode->id
+                && ($job->notificationPayload['event_type'] ?? null) === 'patch.verified'
+                && ($job->notificationPayload['patch_verified'] ?? false) === true,
+        );
     }
 }

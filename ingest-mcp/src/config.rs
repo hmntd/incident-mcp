@@ -2,6 +2,7 @@ use std::fmt;
 
 use crate::stream::DEFAULT_CHANNEL_CAPACITY;
 
+const DEFAULT_GRPC_BIND_ADDR: &str = "0.0.0.0:4317";
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:4318";
 const DEFAULT_MCP_BIND_ADDR: &str = "0.0.0.0:4319";
 const DEFAULT_PG_MAX_CONNECTIONS: u32 = 16;
@@ -12,6 +13,7 @@ const DEFAULT_MCP_RATE_LIMIT_REFILL_PER_SEC: f64 = 1.0;
 pub struct Config {
     pub database_url: String,
     pub redis_url: String,
+    pub otlp_grpc_bind_addr: String,
     pub otlp_bind_addr: String,
     pub mcp_bind_addr: String,
     pub pg_max_connections: u32,
@@ -52,6 +54,8 @@ impl Config {
     {
         let database_url = required_nonempty(&lookup, "DATABASE_URL")?;
         let redis_url = required_nonempty(&lookup, "REDIS_URL")?;
+        let otlp_grpc_bind_addr = optional_nonempty(&lookup, "OTLP_GRPC_BIND_ADDR")
+            .unwrap_or_else(|| DEFAULT_GRPC_BIND_ADDR.to_string());
         let otlp_bind_addr = optional_nonempty(&lookup, "OTLP_BIND_ADDR")
             .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string());
         let mcp_bind_addr = optional_nonempty(&lookup, "MCP_BIND_ADDR")
@@ -74,6 +78,7 @@ impl Config {
         Ok(Self {
             database_url,
             redis_url,
+            otlp_grpc_bind_addr,
             otlp_bind_addr,
             mcp_bind_addr,
             pg_max_connections,

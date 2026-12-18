@@ -24,7 +24,7 @@ COPY --from=builder /app/target/release/ingest-mcp /usr/local/bin/ingest-mcp
 
 USER appuser
 
-EXPOSE 4318 4319
+EXPOSE 4317 4318 4319
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
     CMD curl -fsS http://127.0.0.1:4318/health || exit 1

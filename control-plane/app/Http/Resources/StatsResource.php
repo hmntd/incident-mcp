@@ -28,6 +28,7 @@ class StatsResource extends JsonResource
             'daily_token_budget' => (int) ($this->resource['daily_token_budget'] ?? 250000),
             'llm_driver' => $this->resource['llm_driver'] ?? null,
             'llm_configured' => (bool) ($this->resource['llm_configured'] ?? false),
+            'notification_channels' => array_values((array) ($this->resource['notification_channels'] ?? [])),
         ];
     }
 }

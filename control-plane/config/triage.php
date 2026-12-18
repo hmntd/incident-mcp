@@ -72,5 +72,16 @@ return [
 
     'webhooks' => [
         'git_secret' => env('TRIAGE_GIT_WEBHOOK_SECRET'),
+        'github_secret' => env('TRIAGE_GITHUB_WEBHOOK_SECRET'),
+        'gitlab_secret' => env('TRIAGE_GITLAB_WEBHOOK_SECRET'),
+    ],
+
+    'notifications' => [
+        'timeout' => (int) env('TRIAGE_NOTIFY_TIMEOUT', 10),
+        'slack_webhook_url' => env('NOTIFY_SLACK_WEBHOOK_URL'),
+        'discord_webhook_url' => env('NOTIFY_DISCORD_WEBHOOK_URL'),
+        'teams_webhook_url' => env('NOTIFY_TEAMS_WEBHOOK_URL'),
+        'pagerduty_routing_key' => env('NOTIFY_PAGERDUTY_ROUTING_KEY'),
+        'pagerduty_events_url' => env('NOTIFY_PAGERDUTY_EVENTS_URL', 'https://events.pagerduty.com/v2/enqueue'),
     ],
 ];

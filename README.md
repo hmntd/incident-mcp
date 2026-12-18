@@ -11,25 +11,25 @@ No LLM or external API key is enabled or required by default: out of the box you
 ## Architecture & Data Flow
 
 ```text
-  Apps (OTLP HTTP/JSON) ──▶ ingest-mcp (:4318) ──▶ Bounded Queue (4096, 429 on full)
-                                │                             │
-                                │                             ▼
-  AI Clients (Claude/Cursor)    │                   PostgreSQL 18 (TimescaleDB + pgvector)
-       ▲                        │                             ▲
-       │ MCP SSE (:4319)        ▼                             │
-  ingest-mcp (:4319 / --stdio) ◀── Redis 8.12 (Dedup + Streams) ──▶ triage-consumer
-                                                                      │
-  CI / Deploy Hooks ──▶ control-plane (:8000 /api/webhooks/git)       ▼
-                               │                               Laravel Horizon
-                               ▼                                      │
-                        Vue 3 Triage UI (:8000) ◀──── LlmClient + HybridSearch (RRF) + SandboxVerifier
+  Apps (OTLP gRPC :4317 / HTTP :4318) ──▶ ingest-mcp ──▶ Bounded Queue (4096, 429 / RESOURCE_EXHAUSTED)
+                                             │                             │
+                                             │                             ▼
+  AI Clients (Claude/Cursor)                 │                   PostgreSQL 18 (TimescaleDB + pgvector)
+       ▲                                     │                             ▲
+       │ MCP SSE (:4319)                     ▼                             │
+  ingest-mcp (:4319 / --stdio) ◀──── Redis 8.12 (Dedup + Streams) ──▶ triage-consumer
+                                                                           │
+  GitHub / GitLab / CI ──▶ control-plane (:8000 /api/webhooks/*)           ▼
+                                │                                    Laravel Horizon ──▶ Slack / Discord / Teams / PagerDuty
+                                ▼                                          │
+                         Vue 3 Triage UI (:8000) ◀──── LlmClient + HybridSearch (RRF) + SandboxVerifier
 ```
 
 ### Core Components
 
 | Service / Directory | Stack | Ports | Responsibility |
 | --- | --- | --- | --- |
-| **`ingest-mcp/`** | Rust (Axum, Tokio, SQLx, xxHash3) | `:4318`, `:4319` | High-throughput OTLP HTTP/JSON ingestor (`:4318`), bounded backpressure queue (`4096` slots, HTTP `429` on saturation), Redis deduplication + Redis Streams producer, and JSON-RPC 2.0 MCP server (`:4319` SSE + `--stdio` CLI) with Redis token-bucket rate limiting. |
+| **`ingest-mcp/`** | Rust (Axum, Tonic, Tokio, SQLx, xxHash3) | `:4317`, `:4318`, `:4319` | High-throughput OTLP gRPC (`:4317`) & HTTP Protobuf/JSON (`:4318`) ingestor, bounded backpressure queue (`4096` slots), Redis deduplication + Redis Streams producer, and JSON-RPC 2.0 MCP server (`:4319` SSE + `--stdio` CLI) with Redis token-bucket rate limiting. |
 | **`control-plane/`** (API + UI + Horizon + Consumer) | Laravel 13, PHP, Horizon, Vue 3, TypeScript, PrimeVue v4, Tailwind CSS v4 | `:8000` | Consumes `incident:anomalies` via Redis consumer group (`triage:consume`), dispatches `TriageIncidentJob` through Horizon, runs hybrid search (Reciprocal Rank Fusion over `pgvector` cosine distance + PostgreSQL `ts_rank`), enforces per-episode & daily Redis token budgets, verifies generated patches in a sandbox, and serves the dark-mode Triage SPA & Horizon dashboard. |
 | **`postgres`** | TimescaleDB (`timescale/timescaledb-ha:pg18`) + `pgvector` | `:5432` | Stores raw `telemetry_events` (TimescaleDB hypertable with 14-day retention policy), `incident_episodes`, `commit_diffs` (`vector(768)` + `tsvector`), and `postmortems` (`vector(768)` + `tsvector`). |
 | **`redis`** | Redis `8.12-alpine` | `:6379` | Holds deduplication counters (`dedup:{service}:{fp}`), anomaly stream (`incident:anomalies`), MCP token buckets (`mcp:rate:{client}`), LLM token budgets, and Laravel Horizon queues. |
@@ -81,27 +81,36 @@ If `LLM_DRIVER` is unset, the simulator cleanly completes ingestion, deduplicati
 
 ## Connecting Your Applications
 
-### 1. Export OpenTelemetry Logs & Traces (`:4318`)
+### 1. Export OpenTelemetry Logs & Traces (`:4317` gRPC or `:4318` HTTP)
 
-Point any OpenTelemetry SDK or collector at `ingest-mcp` using HTTP/JSON:
+Point any OpenTelemetry SDK or collector at `ingest-mcp` using **gRPC** (`:4317`), **HTTP/Protobuf** (`:4318`, SDK default), or **HTTP/JSON** (`:4318`):
 
 ```bash
+# Option A: Standard OTLP gRPC (recommended default)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+OTEL_SERVICE_NAME=my-service
+
+# Option B: OTLP HTTP Protobuf or JSON on :4318
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or http/json
 OTEL_SERVICE_NAME=my-service
 ```
 
 **How ingestion works:**
-- Accepts OTLP JSON payloads on `POST /v1/logs` and `POST /v1/traces`.
+- Accepts OTLP gRPC (`LogsService/Export`, `TraceService/Export`) on `:4317` and HTTP `POST /v1/logs` & `POST /v1/traces` (`application/x-protobuf` or `application/json`) on `:4318`.
 - Filters for `ERROR` / `FATAL` log records and trace spans with `duration_ms > 2000.0` (recorded as `LATENCY_BREACH`).
 - Computes a deterministic 64-bit `xxh3_64` fingerprint over `service_name` + normalized top stack frame.
-- Buffers events through a bounded `4096`-item channel (returns `429 Too Many Requests` instead of exhausting memory under traffic spikes).
+- Buffers events through a bounded `4096`-item channel (returns HTTP `429` / gRPC `RESOURCE_EXHAUSTED` instead of exhausting memory under traffic spikes).
 - Inserts raw events into `telemetry_events` and increments `dedup:{service_name}:{fingerprint}` in Redis (`60s` TTL), publishing an `episode.triggered` message to `incident:anomalies` only on counts `1`, `50`, and `500`.
 
-### 2. Send Git Deploy Webhooks (`POST /api/webhooks/git`)
+### 2. Native GitHub, GitLab & Custom Git Webhooks
 
-Post commit metadata and diff summaries from GitHub Actions, GitLab CI, or deploy scripts so incidents correlate with recent code changes:
+Configure repository push webhooks natively or post custom CI diffs:
 
+- **GitHub (`POST /api/webhooks/github`):** Point a GitHub repository webhook (`push` events) and set `TRIAGE_GITHUB_WEBHOOK_SECRET` in `.env` — verified via `X-Hub-Signature-256` HMAC-SHA256.
+- **GitLab (`POST /api/webhooks/gitlab`):** Point a GitLab Push Events webhook and set `TRIAGE_GITLAB_WEBHOOK_SECRET` in `.env` — verified via `X-Gitlab-Token`.
+- **Custom CI (`POST /api/webhooks/git`):**
 ```bash
 curl -X POST http://localhost:8000/api/webhooks/git \
   -H "Content-Type: application/json" \
@@ -116,6 +125,17 @@ curl -X POST http://localhost:8000/api/webhooks/git \
 ```
 
 If `TRIAGE_GIT_WEBHOOK_SECRET` is set in `.env`, pass it in the `X-Webhook-Secret` header. Optional `committed_at` (ISO 8601) defaults to the current timestamp. If an embedding provider is configured, `commit_diffs` automatically stores a 768-dim vector alongside the full-text `tsvector`.
+
+### 3. Outbound Alert Notifications (Slack, Discord, Teams, PagerDuty)
+
+Set any combination of these environment variables in root `.env` to receive async alerts (dispatched via Horizon) whenever a new incident episode opens or when autonomous triage produces a verified patch:
+
+| Channel | Variable |
+| --- | --- |
+| Slack | `NOTIFY_SLACK_WEBHOOK_URL` |
+| Discord | `NOTIFY_DISCORD_WEBHOOK_URL` |
+| Microsoft Teams | `NOTIFY_TEAMS_WEBHOOK_URL` |
+| PagerDuty Events v2 | `NOTIFY_PAGERDUTY_ROUTING_KEY` |
 
 ---
 
@@ -212,16 +232,19 @@ Set `LLM_DRIVER` and its API key in root `.env`, then restart (`docker compose u
 
 | Service | Method & Path | Description |
 | --- | --- | --- |
+| `ingest-mcp` (`:4317`) | gRPC `LogsService` / `TraceService` | Standard OTLP gRPC ingestion for logs and spans. |
 | `ingest-mcp` (`:4318`) | `GET /health` | Liveness + PostgreSQL/Redis readiness check. |
-| `ingest-mcp` (`:4318`) | `POST /v1/logs` | OTLP JSON log ingestion. |
-| `ingest-mcp` (`:4318`) | `POST /v1/traces` | OTLP JSON span ingestion (`>2000ms` marked `LATENCY_BREACH`). |
+| `ingest-mcp` (`:4318`) | `POST /v1/logs` | OTLP HTTP/Protobuf and HTTP/JSON log ingestion. |
+| `ingest-mcp` (`:4318`) | `POST /v1/traces` | OTLP HTTP/Protobuf and HTTP/JSON span ingestion (`>2000ms` marked `LATENCY_BREACH`). |
 | `ingest-mcp` (`:4319`) | `GET /health`, `GET /mcp/sse`, `POST /mcp/messages` | MCP SSE stream and JSON-RPC 2.0 endpoint. |
 | `control-plane` (`:8000`) | `GET /api/episodes` | List episodes (`status`, `service_name`, `limit` filters). |
 | `control-plane` (`:8000`) | `GET /api/episodes/{id}` | Detailed episode, telemetry timeline, suspect commit, matched postmortems, report, patch verification, and saved postmortem. |
 | `control-plane` (`:8000`) | `POST /api/episodes/{id}/resolve` | Mark an episode as `resolved` and optionally save an embedded (or FTS-fallback) record into `postmortems`. |
 | `control-plane` (`:8000`) | `POST /api/episodes/{id}/triage` | Manually queue `TriageIncidentJob` for an `open` or `mitigated` episode when an LLM is configured. |
-| `control-plane` (`:8000`) | `GET /api/stats` | Dashboard metrics, active services, token budget, and `llm_driver` / `llm_configured`. |
-| `control-plane` (`:8000`) | `POST /api/webhooks/git` | Ingest a Git commit diff into `commit_diffs`. |
+| `control-plane` (`:8000`) | `GET /api/stats` | Dashboard metrics, active services, token budget, `llm_driver` / `llm_configured`, and `notification_channels`. |
+| `control-plane` (`:8000`) | `POST /api/webhooks/git` | Ingest a custom Git commit diff payload into `commit_diffs`. |
+| `control-plane` (`:8000`) | `POST /api/webhooks/github` | Native GitHub `push` / `ping` webhook (`X-Hub-Signature-256` HMAC-SHA256). |
+| `control-plane` (`:8000`) | `POST /api/webhooks/gitlab` | Native GitLab `push` webhook (`X-Gitlab-Token`). |
 
 ### PostgreSQL Schema ([`infra/schema.sql`](infra/schema.sql))
 

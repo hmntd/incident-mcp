@@ -2,14 +2,19 @@
 
 namespace App\Services\Triage;
 
+use App\Jobs\SendIncidentNotificationJob;
 use App\Jobs\TriageIncidentJob;
 use App\Models\IncidentEpisode;
+use App\Services\Notifications\NotificationDispatcher;
 use App\Services\Triage\Contracts\TriageRepository;
 use Illuminate\Support\Str;
 
 class AnomalyIngestionService
 {
-    public function __construct(private readonly TriageRepository $repository) {}
+    public function __construct(
+        private readonly TriageRepository $repository,
+        private readonly ?NotificationDispatcher $notifications = null,
+    ) {}
 
     public function handleStreamMessage(array $fields): IncidentEpisode
     {
@@ -35,12 +40,19 @@ class AnomalyIngestionService
             reportedCount: $reportedCount,
         );
 
+        $queue = (string) config('triage.stream.queue', 'triage');
         $isEscalation = in_array($reportedCount, [50, 500], true);
         $shouldDispatch = $isNew || ($isEscalation && $episode->status !== IncidentEpisode::STATUS_TRIAGING);
 
         if ($shouldDispatch) {
-            TriageIncidentJob::dispatch($episode->id)
-                ->onQueue((string) config('triage.stream.queue', 'triage'));
+            TriageIncidentJob::dispatch($episode->id)->onQueue($queue);
+        }
+
+        $dispatcher = $this->notifications ?? app(NotificationDispatcher::class);
+        if ($isNew && $dispatcher->hasEnabledChannels()) {
+            SendIncidentNotificationJob::dispatch(
+                $dispatcher->buildEpisodeOpened($episode, $severity)->toArray(),
+            )->onQueue($queue);
         }
 
         return $episode;

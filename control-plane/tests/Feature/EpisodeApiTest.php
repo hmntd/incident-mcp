@@ -224,6 +224,7 @@ class EpisodeApiTest extends TestCase
                 'daily_token_budget' => 250000,
                 'llm_driver' => null,
                 'llm_configured' => false,
+                'notification_channels' => [],
             ]);
 
         config()->set('triage.llm.driver', 'qwen');

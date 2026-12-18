@@ -151,4 +151,5 @@ export interface DashboardStats {
     daily_token_budget: number;
     llm_driver: string | null;
     llm_configured: boolean;
+    notification_channels?: string[];
 }

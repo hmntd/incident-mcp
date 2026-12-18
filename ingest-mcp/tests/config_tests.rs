@@ -54,6 +54,7 @@ fn minimal_env_populates_defaults() {
         "postgres://postgres:secret@127.0.0.1:5432/incident_mcp"
     );
     assert_eq!(cfg.redis_url, "redis://127.0.0.1:6379");
+    assert_eq!(cfg.otlp_grpc_bind_addr, "0.0.0.0:4317");
     assert_eq!(cfg.otlp_bind_addr, "0.0.0.0:4318");
     assert_eq!(cfg.mcp_bind_addr, "0.0.0.0:4319");
     assert_eq!(cfg.pg_max_connections, 16);
@@ -70,6 +71,7 @@ fn custom_overrides_and_invalid_numeric_values() {
             "postgres://postgres:secret@db:5432/incident_mcp",
         ),
         ("REDIS_URL", "redis://redis:6379"),
+        ("OTLP_GRPC_BIND_ADDR", "127.0.0.1:5317"),
         ("OTLP_BIND_ADDR", "127.0.0.1:5318"),
         ("MCP_BIND_ADDR", "127.0.0.1:5319"),
         ("PG_MAX_CONNECTIONS", "32"),
@@ -79,6 +81,7 @@ fn custom_overrides_and_invalid_numeric_values() {
     ]);
 
     let cfg = Config::from_lookup(custom).expect("valid custom config");
+    assert_eq!(cfg.otlp_grpc_bind_addr, "127.0.0.1:5317");
     assert_eq!(cfg.otlp_bind_addr, "127.0.0.1:5318");
     assert_eq!(cfg.mcp_bind_addr, "127.0.0.1:5319");
     assert_eq!(cfg.pg_max_connections, 32);

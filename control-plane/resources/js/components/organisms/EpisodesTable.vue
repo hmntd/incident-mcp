@@ -82,17 +82,17 @@ function onRowClick(event: DataTableRowClickEvent): void {
                     <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
                         <OnboardingSnippetCard
                             title="1. Send OTLP Telemetry"
-                            badge="HTTP/JSON :4318"
+                            badge="gRPC :4317 · HTTP :4318"
                             badge-severity="info"
-                            description="Set these environment variables in your application or collector so ERROR/FATAL logs and >2000ms traces stream to ingest-mcp:"
+                            description="Export logs and traces via gRPC, http/protobuf, or http/json — ERROR/FATAL logs and >2000ms spans stream directly to ingest-mcp:"
                             :code="OTLP_ENV_SNIPPET"
                         />
 
                         <OnboardingSnippetCard
                             title="2. Report Git Commits"
-                            badge="POST /api/webhooks/git"
+                            badge="GitHub · GitLab · /api/webhooks/git"
                             badge-severity="secondary"
-                            description="Send commit diffs from your CI/CD deploy step so incidents correlate directly with recent code changes:"
+                            description="Connect native GitHub or GitLab push webhooks (with HMAC/token verification) or post CI diffs directly:"
                             :code="GIT_WEBHOOK_SNIPPET"
                         />
                     </div>

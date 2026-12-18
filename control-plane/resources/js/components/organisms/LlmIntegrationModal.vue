@@ -8,6 +8,7 @@ import Tabs from 'primevue/tabs';
 import Tag from 'primevue/tag';
 import {
     GIT_WEBHOOK_SNIPPET,
+    NOTIFY_ENV_SNIPPET,
     OTLP_ENV_SNIPPET,
     SIMULATOR_CMD,
 } from '../../constants/onboardingSnippets';
@@ -182,23 +183,31 @@ const mcpConfigSnippet = `{
                     <TabPanel value="connect">
                         <div class="space-y-3 pt-2 text-xs text-zinc-300">
                             <p class="text-zinc-400">
-                                Point your service&apos;s OpenTelemetry exporter at <code class="font-mono text-zinc-200">:4318</code> and post deploy commit diffs to correlate outages with recent changes:
+                                Point your service&apos;s OpenTelemetry exporter at <code class="font-mono text-zinc-200">:4317</code> (gRPC) or <code class="font-mono text-zinc-200">:4318</code> (HTTP protobuf/JSON), wire GitHub/GitLab push webhooks, and enable Slack/Discord/Teams/PagerDuty alerts:
                             </p>
 
                             <OnboardingSnippetCard
-                                title="OpenTelemetry (OTLP HTTP/JSON)"
-                                badge=":4318/v1/logs · /v1/traces"
+                                title="OpenTelemetry (gRPC & HTTP Protobuf/JSON)"
+                                badge=":4317 gRPC · :4318 HTTP"
                                 badge-severity="info"
                                 description="Export application logs and spans to ingest-mcp:"
                                 :code="OTLP_ENV_SNIPPET"
                             />
 
                             <OnboardingSnippetCard
-                                title="Git Deploy Webhook"
-                                badge="POST /api/webhooks/git"
+                                title="Git Push & Deploy Webhooks"
+                                badge="/api/webhooks/github · gitlab · git"
                                 badge-severity="secondary"
-                                description="Trigger from GitHub Actions, GitLab CI, or post-merge hooks:"
+                                description="Point GitHub (X-Hub-Signature-256), GitLab (X-Gitlab-Token), or CI scripts:"
                                 :code="GIT_WEBHOOK_SNIPPET"
+                            />
+
+                            <OnboardingSnippetCard
+                                title="Outbound Alert Channels"
+                                badge="Slack · Discord · Teams · PagerDuty"
+                                badge-severity="warn"
+                                description="Notify teams when a new incident opens or a verified patch is ready:"
+                                :code="NOTIFY_ENV_SNIPPET"
                             />
 
                             <div class="flex items-center justify-between rounded border border-zinc-800/80 bg-zinc-950 px-3 py-2 font-mono text-[11px] text-zinc-400">
