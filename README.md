@@ -311,8 +311,8 @@ cd ingest-mcp && cargo fmt --all -- --check && cargo clippy --all-targets -- -D 
 # PHP lint, code style (Pint), & PHPUnit tests
 cd control-plane && ./vendor/bin/pint --test && php artisan test
 
-# Frontend TypeScript check & Vite build
-cd control-plane && npm run typecheck && npm run build
+# Frontend TypeScript check, Vitest unit/component tests, & Vite build
+cd control-plane && npm run typecheck && npm run test && npm run build
 
 # Simulator syntax & dry-run check
 bash -n simulator/run.sh && ./simulator/run.sh --dry-run && php -l simulator/seed_postmortems.php
@@ -321,7 +321,7 @@ bash -n simulator/run.sh && ./simulator/run.sh --dry-run && php -l simulator/see
 docker compose config -q
 ```
 
-Every push to any branch runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml), covering `rust-ingest-mcp` (`cargo fmt`, `clippy`, `test`, `cargo audit`), `php-control-plane` (`php -l`, `pint`, `phpunit`, `composer audit`), `frontend-control-plane` (`typecheck`, `vite build`, `npm audit`), and `security-and-infra` (`gitleaks`, `docker compose config -q`, local LLM overlay checks, and script syntax checks).
+Every push to any branch runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml), covering `rust-ingest-mcp` (`cargo fmt`, `clippy`, `test`, `cargo audit`), `php-control-plane` (`php -l`, `pint`, `phpunit`, `composer audit`), `frontend-control-plane` (`typecheck`, `vitest`, `vite build`, `npm audit`), and `security-and-infra` (`gitleaks`, `docker compose config -q`, local LLM overlay checks, and script syntax checks). An optional `e2e-simulator` job (`docker compose up -d --build` + `infra/policies.sql` + `./simulator/run.sh`) runs on manual `workflow_dispatch` or when `[run-e2e]` is included in a commit message.
 
 ---
 

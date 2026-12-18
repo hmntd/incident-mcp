@@ -5,6 +5,12 @@ on:
     branches:
       - '**'
   workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: 'Run full Docker Compose + simulator E2E smoke test'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -110,6 +116,9 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
+      - name: Run Vitest tests
+        run: npm run test
+
       - name: Vite production build
         run: npm run build
 
@@ -145,3 +154,52 @@ jobs:
           php -l simulator/seed_postmortems.php
           php -l simulator/sample-service/pool.php
           php -l simulator/sample-service/test.php
+
+  e2e-simulator:
+    name: E2E Docker Compose + Simulator
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_e2e) ||
+      contains(github.event.head_commit.message, '[run-e2e]')
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare root environment
+        run: cp .env.example .env
+
+      - name: Start full Docker Compose stack
+        run: docker compose up -d --build
+
+      - name: Wait for services to become healthy
+        run: |
+          for url in "http://127.0.0.1:4318/health" "http://127.0.0.1:4319/health" "http://127.0.0.1:8000/up"; do
+            ready=0
+            for _ in $(seq 1 45); do
+              if curl -fsS "$url" >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "Timed out waiting for $url" >&2
+              exit 1
+            fi
+          done
+
+      - name: Verify TimescaleDB compression and retention policies
+        run: docker exec -i incident-mcp-postgres psql -U postgres -d incident_mcp < infra/policies.sql
+
+      - name: Run end-to-end outage simulator
+        run: ./simulator/run.sh
+
+      - name: Dump container diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=100
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
